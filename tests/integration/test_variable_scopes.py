@@ -1141,15 +1141,10 @@ class TestWhereADuplicateVariableIsReported:
 
 @pytest.mark.parametrize(
     ("name", "definition"),
-    [("n", ["s:Integer", "NoAddr"]), ("n", ["s:Integer", "Addr", "Modify"]), ("res", ["s:Integer", "NoAddr", "Get"])],
+    [("n", ["s:Integer", "NoAddr"]), ("n", ["s:Integer", "Addr", "Modify"])],
 )
 def test_custom_function_interface_characters(name, definition):
     check(probe(custom_function(1, interface={name: definition})))
-
-
-@pytest.mark.parametrize("definition", [["s:Integer", "Any"], ["s:Integer", "GetModify"]])
-def test_custom_function_interface_rejects_invalid_result_characters(definition):
-    rejection(probe(custom_function(1, interface={"res": definition})))
 
 
 def with_defaults(defaults: dict, **arguments: object) -> dict:

@@ -126,8 +126,7 @@ CH_PRELUDE: dict[str, dict] = {
                                     "_defaultArgumentValues": {
                                         "type": "object",
                                         "patternProperties": {"^[a-z][A-Za-z0-9_]*$": True},
-                                    },
-                                    "res": {"$ref": "#/$defs/resultTypeDefinition"},
+                                    }
                                 },
                                 "patternProperties": {
                                     "^[a-z][A-Za-z0-9_]*$": {"$ref": "#/$defs/argumentTypeDefinition"}
@@ -141,11 +140,8 @@ CH_PRELUDE: dict[str, dict] = {
                 ],
                 "$defs": {
                     "argumentTypeDefinition": _interface_entry("argAcc", "argProv"),
-                    "resultTypeDefinition": _interface_entry("resAcc", "resProv"),
                     "argProv": {"type": "string", "enum": ["Any", "Addr", "ResetAddr", "NoAddr"]},
                     "argAcc": {"type": "string", "enum": ["Get", "Modify", "GetModify"]},
-                    "resProv": {"type": "string", "enum": ["Addr", "NoAddr"]},
-                    "resAcc": {"type": "string", "enum": ["Get", "Modify"]},
                 },
             }
         },

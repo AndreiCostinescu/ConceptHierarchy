@@ -16,7 +16,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - A Function argument's access and provenance may be written in either order.
 - A Function result's provenance is `Addr` or `NoAddr` (default).
 - Argument default values must satisfy the argument's provenance and access.
-- `CustomFunction` interfaces and their default values follow the Function rules.
+- `CustomFunction` interface arguments and their default values follow the Function rules.
 
 ### Fixed
 - Unknown root keys, instances-only external files, duplicate globals across files, nested external paths.

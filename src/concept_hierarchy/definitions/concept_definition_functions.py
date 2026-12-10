@@ -311,7 +311,7 @@ class FunctionDefinition(HiddenImplementationDefinition):
                 part=PathPart.VALUE,
             )
         try:
-            return self.split_argument_definition(arg_name, arg_type_def)
+            return self.split_argument_definition(arg_type_def, arg_name == self.function_result)
         except ValueError as e:
             raise CHSyntaxError(
                 str(e),
@@ -320,9 +320,8 @@ class FunctionDefinition(HiddenImplementationDefinition):
             ) from None
 
     @classmethod
-    def split_argument_definition(cls, arg_name: str, arg_type_def: str | list) -> tuple[str, str, str]:
+    def split_argument_definition(cls, arg_type_def: str | list, is_result: bool = False) -> tuple[str, str, str]:
         """``(type, provenance, access)`` of an interface entry; raises ``ValueError`` if its characters are invalid."""
-        is_result = arg_name == cls.function_result
         access_types = cls.result_access_types if is_result else cls.argument_access_types
         provenance_types = cls.result_provenance_types if is_result else cls.argument_provenance_types
         arg_type, *characters = [arg_type_def] if isinstance(arg_type_def, str) else arg_type_def

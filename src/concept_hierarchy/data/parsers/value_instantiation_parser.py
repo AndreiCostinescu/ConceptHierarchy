@@ -621,14 +621,14 @@ def _parse_structural(node: CHSchemaNode, value: object, location_id: LocationId
 def _parse_custom_function_interface(
     interface: dict, location_id: LocationId, state: _State
 ) -> dict[str, InstantiatedType]:
-    """The variables of a `CustomFunction`'s procedure; its defaults follow the rules of a Function's."""
+    """The variables of a `CustomFunction`'s procedure; its arguments follow the rules of a Function's."""
     new_vars: dict[str, InstantiatedType] = {}
     characters: dict[str, tuple[FunctionArgumentProvenance, FunctionArgumentAccessor]] = {}
     for name, definition in interface.items():
         if name == FunctionDefinition.function_default_argument_values:
             continue
         try:
-            type_name, provenance, access = FunctionDefinition.split_argument_definition(name, definition)
+            type_name, provenance, access = FunctionDefinition.split_argument_definition(definition)
         except ValueError as e:
             state.record(CHSyntaxError(str(e), location_id + [name]))
             continue
@@ -637,7 +637,7 @@ def _parse_custom_function_interface(
         )
         for err in errors:
             state.record(err)
-        if not errors and name != FunctionDefinition.function_result:
+        if not errors:
             new_vars[name] = var_type
             characters[name] = FunctionArgumentProvenance(provenance), FunctionArgumentAccessor(access)
 
