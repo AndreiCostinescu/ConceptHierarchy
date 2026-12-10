@@ -318,7 +318,7 @@ OutputConfidenceScheme
 ConceptHierarchyGlobalVariables
         ::= ws '{' (ws | (GlobalVariableDefinitionEntry (',' GlobalVariableDefinitionEntry)*)) '}' ws
 GlobalVariableDefinitionEntry
-        ::= VariableNameReference ':' ConceptHierarchyValue
+        ::= VariableNameReference ':' ArgumentValue
 
 //// Function Interface Definition Syntax
 FunctionEvaluationInterfaceArgumentDefinition
@@ -358,11 +358,23 @@ DefinitionOfDefaultArgumentValues
         ::= ws '"_defaultArgumentValues"' ws ':' ws
             '{' (ws | (DefaultArgumentValue (',' DefaultArgumentValue)*)) '}' ws
 DefaultArgumentValue
-        ::= ArgumentReference ':' ConceptHierarchyValue
+        ::= ArgumentReference ':' ArgumentValue
 
 //// ConceptHierarchy Utils for Data Values
 ConceptHierarchyValue
         ::= ValueDomainSerialization | ValueDomainCreation | FunctionComposition
+          | UnknownValue  // only for ResetAddr arguments and as a global declaration
+UnknownValue
+        ::= ws '{' ws '"unknown:"' ws ':' TypeAppliedValueDomain '}' ws
+ArgumentValue  // Function arguments, their defaults and global variables
+        ::= ConceptHierarchyValue | ConfidenceValue
+ConfidenceValue  // "value" is a literal
+        ::= ws '{' ws '"conf:"' ws ':' ws '{' ConfidenceEntries '}' ws '}' ws
+PropertyConfidenceValue  // instance property values
+        ::= ws '{' ws '"conf:"' ws ':' ws '{' ConfidenceEntries
+            (',' ws '"lastMeasured"' ws ':' ConceptHierarchyValue)? '}' ws '}' ws
+ConfidenceEntries
+        ::= ws '"value"' ws ':' ConceptHierarchyValue (',' ws '"confidence"' ws ':' ConceptHierarchyValue)?
 OptionalValueDomainSerialization
         ::= ValueDomainSerialization | (ws 'null' ws)
 ValueDomainSerialization
@@ -380,7 +392,7 @@ FunctionComposition
                 (ws | (FunctionArgumentCall (',' FunctionArgumentCall)*))
             '}' ws '}' ws
 FunctionArgumentCall
-        ::= FunctionArgumentReference ':' ConceptHierarchyValue
+        ::= FunctionArgumentReference ':' ArgumentValue
 DurationSerialization
         ::= ws (number |
                 ('[' ws number ws ',' ws

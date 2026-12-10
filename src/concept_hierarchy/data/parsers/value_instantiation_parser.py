@@ -87,6 +87,7 @@ from jsonschema import Draft7Validator
 
 from concept_hierarchy.data.expressions.expression import Expression
 from concept_hierarchy.data.expressions.expression_utils import (
+    ConfidencePlace,
     ExpressionProvenance,
     FunctionArgumentAccessor,
     FunctionArgumentProvenance,
@@ -138,6 +139,7 @@ class ValueInstantiationContext(ABC):
         expansion_depth: int,
         function_interpretation: FunctionInterpretation,
         access: FunctionArgumentAccessor = FunctionArgumentAccessor.GET,
+        confidence_place: ConfidencePlace = ConfidencePlace.NONE,
     ) -> tuple[Expression | None, list[ConceptHierarchyError]]:
         """Parse and validate ``value`` as an expression of ``custom_type``.
 
@@ -659,6 +661,7 @@ def _parse_custom_function_interface(
                 state.expansion_depth,
                 FunctionInterpretation.UNSPECIFIED,
                 access,
+                confidence_place=ConfidencePlace.VALUE,
             )
             for err in errors:
                 state.record(err)
@@ -876,6 +879,7 @@ def _parse_custom_concept_data(
             state.template_substitution,
             state.expansion_depth,
             state.reading(key_location_id),
+            confidence_place=ConfidencePlace.PROPERTY,
         )
         for err in errors:
             rec(err)

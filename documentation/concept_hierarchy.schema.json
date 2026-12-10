@@ -1332,7 +1332,26 @@
             },
             {
               "type": "object",
-              "description": "Could be: plain JSON object, ValueDomain creation, Function procedure, or CustomFunction definition. RECURSION POINT - add maxDepth here if needed"
+              "description": "Could be: plain JSON object, ValueDomain creation, Function procedure, or CustomFunction definition. RECURSION POINT - add maxDepth here if needed",
+              "dependencies": {
+                "unknown:": {
+                  "description": "Declaration of a global variable without a value, naming its Type",
+                  "maxProperties": 1,
+                  "properties": { "unknown:": { "type": "string" } }
+                },
+                "conf:": {
+                  "description": "Value with its confidence",
+                  "maxProperties": 1,
+                  "properties": {
+                    "conf:": {
+                      "type": "object",
+                      "required": ["value"],
+                      "properties": { "value": {}, "confidence": {} },
+                      "additionalProperties": false
+                    }
+                  }
+                }
+              }
             }
           ]
         }

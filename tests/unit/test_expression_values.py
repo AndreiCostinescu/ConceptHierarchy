@@ -36,6 +36,7 @@ from concept_hierarchy.data.expressions.expression_utils import (
 )
 from concept_hierarchy.data.expressions.instantiated_value import ParsedCustomValue, ParsedStructural
 from concept_hierarchy.data.expressions.subexpressions import (
+    ConfidenceExpression,
     DefaultSerializationExpression,
     FunctionEvaluation,
     IllFormedExpression,
@@ -48,6 +49,7 @@ from concept_hierarchy.data.expressions.subexpressions import (
     PossibleNarrowExpression,
     PossibleVariableExpression,
     TemplateDependentExpression,
+    UnknownValueExpression,
     Variable,
     VariableWithTemplateType,
     VerifiedTemplateDependentExpression,
@@ -293,6 +295,8 @@ CONTRACT: list[tuple[str, ExpressionValue, bool, bool]] = [
     ("DefaultSerializationExpression", DefaultSerializationExpression(INTEGER, 10), False, True),
     ("NarrowExpression", NarrowExpression(structural(10), INTEGER), False, True),
     ("IllFormedExpression", IllFormedExpression("nope"), False, False),
+    ("unknown value", UnknownValueExpression(INTEGER), False, True),
+    ("value with confidence", ConfidenceExpression(expression(InstExpression(None, INTEGER)), 1, None), False, True),
 ]
 
 

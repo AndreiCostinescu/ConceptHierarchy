@@ -30,8 +30,9 @@ from concept_hierarchy.data.concept_hierarchy import (
     ValueDomainData,
 )
 from concept_hierarchy.data.contexts.context import ConceptHierarchyContext, TemplateContext
+from concept_hierarchy.data.expressions.expression_utils import UNKNOWN_VALUE_MARKER, is_marked_expression
 from concept_hierarchy.data.parsers.type_parser import ParsedType, TypeParser
-from concept_hierarchy.data.utils import UNINITIALIZED
+from concept_hierarchy.data.utils import MISSING, UNINITIALIZED
 from concept_hierarchy.data.validators.type_validator import parse_convert_type
 from concept_hierarchy.definitions.concept_definition import ConceptDefinition
 from concept_hierarchy.definitions.concept_definition_domain_concept import (
@@ -364,6 +365,16 @@ class ConceptHierarchyChecker:
             )
         instance_definition = dict(instance_definition)
         instance_locations = {instance_name: instances_location_id for instance_name in instance_definition}
+        for name, value in instance_definition.items():
+            if not is_marked_expression(value, UNKNOWN_VALUE_MARKER):
+                continue
+            if name in self.ch.global_declarations:
+                raise CHSemanticError(
+                    f"The global {name!r} is declared twice, first at {self.ch.global_declarations[name][1]!r}",
+                    location_id=instances_location_id + [name],
+                    part=PathPart.KEY,
+                )
+            self.ch.global_declarations[name] = value, instances_location_id + [name]
 
         # -- external (optional) --------------------------------------------
         external_content = concept_hierarchy.get(ConceptHierarchyDefinition.model_external, [])
@@ -430,7 +441,11 @@ class ConceptHierarchyChecker:
                 concept_definition[ext_concept_name] = ext_concept_data
             concept_locations.update(ext_concept_locations)
             for ext_instance_name, ext_instance_data in ext_instances.items():
-                if ext_instance_name in instance_definition:
+                existing = instance_definition.get(ext_instance_name, MISSING)
+                # the definition of a declared global replaces the declaration
+                if existing is not MISSING and is_marked_expression(ext_instance_data, UNKNOWN_VALUE_MARKER):
+                    continue
+                if existing is not MISSING and not is_marked_expression(existing, UNKNOWN_VALUE_MARKER):
                     raise CHSemanticError(
                         f"Found duplicate instance {ext_instance_name} defined at locations:\n"
                         f"\t[{(instance_locations[ext_instance_name] + [ext_instance_name])!r}] and\n"
@@ -448,6 +463,7 @@ class ConceptHierarchyChecker:
         if self.ch.checked:
             return
 
+        self.ch.global_declarations = {}
         base_location_id: LocationId = LocationId()
         if self.ch.file:
             base_location_id.append(join_path(self.ch.path_to_root_dir, self.ch.file))

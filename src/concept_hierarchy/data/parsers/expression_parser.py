@@ -14,6 +14,7 @@
 
 """Parser of Expressions"""
 
+import re
 from abc import ABC, abstractmethod
 from collections import deque
 from contextlib import AbstractContextManager
@@ -27,15 +28,20 @@ from frozendict import frozendict
 from concept_hierarchy.data.contexts.template_context import TemplateContext
 from concept_hierarchy.data.expressions.expression import Expression, ExpressionValue
 from concept_hierarchy.data.expressions.expression_utils import (
+    CONFIDENCE_MARKER,
+    UNKNOWN_VALUE_MARKER,
+    ConfidencePlace,
     FunctionArgumentAccessor,
     FunctionArgumentProvenance,
     FunctionInterpretation,
     FunctionResultAccessor,
     ValueDomainArgumentProvenance,
+    is_marked_expression,
     split_function_interpretation_marker,
 )
 from concept_hierarchy.data.expressions.instantiated_value import ParsedCustomValue, ParsedValue
 from concept_hierarchy.data.expressions.subexpressions import (
+    ConfidenceExpression,
     ConstraintGroupAttempt,
     DefaultSerializationExpression,
     ExpressionAttempt,
@@ -51,6 +57,7 @@ from concept_hierarchy.data.expressions.subexpressions import (
     PossibleNarrowExpression,
     PossibleVariableExpression,
     TemplateDependentExpression,
+    UnknownValueExpression,
     Variable,
     VariableWithTemplateType,
     VerifiedTemplateDependentExpression,
@@ -258,6 +265,10 @@ class ExpressionParserValidator(ABC):
 
     @abstractmethod
     def get_required_function_arguments(self, f_name) -> set[str]:
+        pass
+
+    @abstractmethod
+    def get_standard_serialization_type(self, serialization: str, location_id: LocationId) -> InstantiatedType | None:
         pass
 
     @abstractmethod
@@ -980,6 +991,7 @@ def parse_expression(
     template_substitution: dict[str, ConceptHierarchyTemplateArgument] | None = None,
     expansion_depth: int = 0,
     function_interpretation: FunctionInterpretation = FunctionInterpretation.UNSPECIFIED,
+    confidence_place: ConfidencePlace = ConfidencePlace.NONE,
 ) -> Expression:
     """
     ``template_substitution`` is ``None`` in the ordinary case. It is set when this expression is being
@@ -1004,6 +1016,18 @@ def parse_expression(
     if isinstance(expr_access, FunctionResultAccessor):
         expr_access = (
             FunctionArgumentAccessor.GET if expr_access == FunctionResultAccessor.GET else FunctionArgumentAccessor.MOD
+        )
+    if confidence_place != ConfidencePlace.NONE and is_marked_expression(json_value, CONFIDENCE_MARKER):
+        return _parse_confidence_expression(
+            json_value,
+            expr_type,
+            expr_provenance,
+            expr_access,
+            validator,
+            location_id,
+            confidence_place,
+            template_substitution,
+            expansion_depth,
         )
     try:
         expr_candidate_value = _parse_syntax_of_expression(
@@ -1042,12 +1066,119 @@ def parse_expression(
     return expression
 
 
+def _parse_unknown_value(
+    type_name: object,
+    expr_type: TypeValue,
+    validator: ExpressionParserValidator,
+    location_id: LocationId,
+    template_substitution: dict[str, ConceptHierarchyTemplateArgument] | None,
+) -> ExpressionValue:
+    if not isinstance(type_name, str):
+        return IllFormedExpression(f'An unknown value must name its Type: {{"{UNKNOWN_VALUE_MARKER}": "<Type>"}}')
+    template_context = validator.get_current_template_context()
+    try:
+        value_type = validator.create_possibly_template_dependent_type(type_name, location_id)
+        if template_substitution:
+            value_type = substitute_template_variables_in_value(
+                value_type,
+                template_substitution,
+                template_context,
+                TemplateContext("global"),
+                validator.get_type_template_instantiation_validator(),
+                location_id,
+            )
+        if not _check_if_subtype(validator, value_type, expr_type, template_context, location_id):
+            return IllFormedExpression(f"The unknown value's Type {value_type} is not a subtype of {expr_type}")
+    except CHSemanticError as e:
+        return IllFormedExpression(f"Invalid Type {type_name!r} of an unknown value: {e.args[0]}")
+    return UnknownValueExpression(value_type, value_type != expr_type)
+
+
+_TIMESTAMP_PATTERN = re.compile(
+    r"(s:)?(\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}:\d{2}|\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}(:\d{9})?)"
+)
+
+
+def _parse_confidence_expression(
+    json_value: dict,
+    expr_type: TypeValue,
+    expr_provenance: FunctionArgumentProvenance,
+    expr_access: FunctionArgumentAccessor,
+    validator: ExpressionParserValidator,
+    location_id: LocationId,
+    confidence_place: ConfidencePlace,
+    template_substitution: dict[str, ConceptHierarchyTemplateArgument] | None,
+    expansion_depth: int,
+) -> Expression:
+
+    def result(value: ExpressionValue) -> Expression:
+        return Expression(expr_type, expr_provenance, expr_access, json_value, value)
+
+    def failed(reason: str) -> Expression:
+        return result(IllFormedExpression(f'Invalid "{CONFIDENCE_MARKER}" expression: {reason}'))
+
+    def parse(key: str, value_type: TypeValue, provenance=FunctionArgumentProvenance.ANY, access=None) -> Expression:
+        return parse_expression(
+            content[key],
+            value_type,
+            provenance,
+            access or FunctionArgumentAccessor.GET,
+            validator,
+            location_id + [CONFIDENCE_MARKER, key],
+            template_substitution=template_substitution,
+            expansion_depth=expansion_depth,
+        )
+
+    def parse_standard(key: str, serialization: str) -> Expression | str:
+        value_type = validator.get_standard_serialization_type(serialization, location_id)
+        if value_type is None:
+            return (
+                f'"{key}" is not a standard {serialization}, and no ValueDomain is associated with the standard '
+                f'serialization "{serialization}"'
+            )
+        expression = parse(key, value_type)
+        return expression if expression.is_valid else f'"{key}": {expression.value.reason}'
+
+    content = json_value[CONFIDENCE_MARKER]
+    allowed_keys = {"value", "confidence"} | (
+        {"lastMeasured"} if confidence_place == ConfidencePlace.PROPERTY else set()
+    )
+    if not isinstance(content, dict) or "value" not in content or not set(content) <= allowed_keys:
+        return failed(f'expected an object with "value" and optionally {sorted(allowed_keys - {"value"})}')
+    value = parse("value", expr_type, expr_provenance, expr_access)
+    if not value.is_valid:
+        return failed(value.value.reason)
+    if isinstance(value.value, (Variable, FunctionEvaluation, UnknownValueExpression)):
+        return failed(f'"value" must be a literal, not a {value.value.kind_name}')
+
+    confidence = content.get("confidence", 1)
+    if isinstance(confidence, (int, float)) and not isinstance(confidence, bool):
+        if not 0 <= confidence <= 1:
+            return failed(f'"confidence" {confidence} is not in [0, 1]')
+    else:
+        confidence = parse_standard("confidence", "number")
+        if isinstance(confidence, str):
+            return failed(confidence)
+    last_measured = content.get("lastMeasured")
+    if "lastMeasured" in content and not (
+        isinstance(last_measured, str) and _TIMESTAMP_PATTERN.fullmatch(last_measured)
+    ):
+        last_measured = parse_standard("lastMeasured", "timestamp")
+        if isinstance(last_measured, str):
+            return failed(last_measured)
+    return result(ConfidenceExpression(value, confidence, last_measured))
+
+
 def get_expression_type(
     json_value: object,
     expr_type: TypeValue,
     validator: ExpressionParserValidator,
     location_id: LocationId,
 ) -> TypeValue | None:
+    if is_marked_expression(json_value, CONFIDENCE_MARKER):
+        content = json_value[CONFIDENCE_MARKER]
+        if isinstance(content, dict) and "value" in content:
+            json_value = content["value"]
     return _parse_syntax_of_expression(
         json_value, expr_type, validator, location_id, recursively_parse=False
     ).value_type
@@ -1085,6 +1216,15 @@ def _parse_syntax_of_expression(
     is_expr_type_template_containing = isinstance(expr_type, TemplateDependentType)
     is_expr_type_ground = isinstance(expr_type, InstantiatedType)
     assert is_expr_type_template_variable + is_expr_type_template_containing + is_expr_type_ground == 1
+
+    if is_marked_expression(json_value, UNKNOWN_VALUE_MARKER):
+        return _parse_unknown_value(
+            json_value[UNKNOWN_VALUE_MARKER], expr_type, validator, location_id, template_substitution
+        )
+    if is_marked_expression(json_value, CONFIDENCE_MARKER):
+        return IllFormedExpression(
+            f'"{CONFIDENCE_MARKER}" is only allowed for Function arguments, global variables and instance properties'
+        )
 
     if not parse_template_expressions_without_type_checks and not is_expr_type_ground:
         return TemplateDependentExpression()
@@ -1865,6 +2005,7 @@ def _ground_unsupplied_argument_defaults_in_instantiated_context(
                 validator,
                 arg_location_id,
                 template_substitution=f_substitution_mapping,
+                confidence_place=ConfidencePlace.VALUE,
                 # Counted like an instantiation default, and for the same reason: each level here is a
                 # *new application*, because a level that repeated one is the in-progress case above. So a
                 # default that keeps growing its own application -- `F<T>`'s argument defaulting to
@@ -2339,6 +2480,7 @@ def parse_function_evaluation_expression(
                     parse_template_expressions_without_type_checks,
                     template_substitution,
                     expansion_depth,
+                    confidence_place=ConfidencePlace.VALUE,
                 )
             if not arg_expr.is_valid:
                 assert isinstance(arg_expr.value, IllFormedExpression)

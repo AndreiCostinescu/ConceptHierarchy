@@ -23,14 +23,23 @@ from concept_hierarchy.data.concept_hierarchy import (
 from concept_hierarchy.data.contexts.context import ConceptHierarchyContext, TemplateContext
 from concept_hierarchy.data.contexts.variable_context import VariableContext, VariableStackFrame
 from concept_hierarchy.data.expressions.expression import Expression
-from concept_hierarchy.data.expressions.expression_utils import FunctionArgumentAccessor, FunctionArgumentProvenance
+from concept_hierarchy.data.expressions.expression_utils import (
+    UNKNOWN_VALUE_MARKER,
+    ConfidencePlace,
+    FunctionArgumentAccessor,
+    FunctionArgumentProvenance,
+    is_marked_expression,
+)
 from concept_hierarchy.data.expressions.subexpressions import (
     FunctionEvaluation,
     IllFormedExpression,
     Variable,
     VerifiedTemplateDependentExpression,
 )
-from concept_hierarchy.data.parsers.expression_parser import get_expression_type, parse_expression
+from concept_hierarchy.data.parsers.expression_parser import (
+    get_expression_type,
+    parse_expression,
+)
 from concept_hierarchy.data.types.concept_hierarchy_types import InstantiatedType, TypeValue, frozendict
 from concept_hierarchy.definitions.concept_definition_domain_concept import (
     DomainConceptDefinition,
@@ -220,6 +229,7 @@ def check_expressions_in_domain_concept_definition(
                 FunctionArgumentAccessor.GET,
                 context.expression_parser_validator,
                 p_default_location_id,
+                confidence_place=ConfidencePlace.PROPERTY if p_is_static else ConfidencePlace.NONE,
             )
             if not prop_expr.is_valid:
                 raise invalid_expression_error(prop_expr, p_default_location_id)
@@ -367,6 +377,20 @@ def check_expressions_in_function_definition(
     pass
 
 
+def _check_global_declarations(context: ConceptHierarchyContext, value_domain_type: TypeValue):
+    """The definition of a declared global must be of the declared Type."""
+    validator = context.expression_parser_validator
+    for name, (declaration, location_id) in context.ch.global_declarations.items():
+        declared = get_expression_type(declaration, value_domain_type, validator, location_id)
+        defined = context.model.instances[context.ch.canonical_variable_name(name)].value_type
+        if declared is None or not validator.is_a_subtype_of_b(defined, declared, location_id):
+            raise CHSemanticError(
+                f"The global variable {name!r} is declared as {declaration!r}, but defined with Type {defined}",
+                location_id=location_id,
+                part=PathPart.VALUE,
+            )
+
+
 def init_expressions(context: ConceptHierarchyContext):
     """
     This initializes the type of all variables, but does not parse its definition expressions.
@@ -409,6 +433,7 @@ def init_expressions(context: ConceptHierarchyContext):
         global_variable_context[global_var_name] = global_var_model.value_type
         context.model.instances[global_var_name] = global_var_model
 
+    _check_global_declarations(context, value_domain_type)
     context.push_new_variable_stack_frame(VariableStackFrame(global_variable_context))
 
     # Then, process the expressions for Function default arguments; this allows creating the dependencies between the
@@ -471,6 +496,7 @@ def init_expressions(context: ConceptHierarchyContext):
                         context.expression_parser_validator,
                         default_args_location_id + [default_arg_name],
                         parse_template_expressions_without_type_checks=True,
+                        confidence_place=ConfidencePlace.VALUE,
                     )
                 else:
                     assert parsed_default_value_expr.is_valid
@@ -669,13 +695,15 @@ def check_global_variable_expressions(context: ConceptHierarchyContext) -> None:
         definition_value = global_variable_definition.value
         expression_location = global_variable_definition.location_of(global_variable_name)
         print(f"Parsing expression of global variable {global_variable_name}: {definition_value}")
+        is_declaration = is_marked_expression(definition_value, UNKNOWN_VALUE_MARKER)
         parsed_expr = parse_expression(
             definition_value,
             global_variable.value_type,
-            FunctionArgumentProvenance.ANY,
+            FunctionArgumentProvenance.RESET_ADDR if is_declaration else FunctionArgumentProvenance.ANY,
             FunctionArgumentAccessor.GET,
             context.expression_parser_validator,
             expression_location,
+            confidence_place=ConfidencePlace.VALUE,
         )
         if not parsed_expr.is_valid:
             raise invalid_expression_error(parsed_expr, expression_location)
@@ -747,6 +775,7 @@ def check_expressions_in_concept_hierarchy(context: ConceptHierarchyContext):
                     context.expression_parser_validator,
                     default_arg_location_id,
                     parse_template_expressions_without_type_checks=True,
+                    confidence_place=ConfidencePlace.VALUE,
                 )
                 if not parsed_default_value_expr.is_valid:
                     raise invalid_expression_error(parsed_default_value_expr, default_arg_location_id)

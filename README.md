@@ -76,6 +76,20 @@ code = ch_compile("animal_kingdom.json", target="cpp")
 print(code)
 ```
 
+## Function arguments and values
+
+- An argument is `"<Type>"` or `["<Type>", <accessor>, <provenance>]`, accessor and provenance optional and in either order:
+  `Get` (default), `Modify`, `GetModify`; `Any` (default), `Addr`, `ResetAddr`, `NoAddr`.
+  A result (`res`) takes `Get`/`Modify` and `NoAddr` (default)/`Addr`.
+- `"outputConfidence"` (Functions): `"product"` (default) or `"implementation"`, or an object per output.
+- `"associateWithStandardSerialization"` (ValueDomains): `"timestamp"`, `"duration"` or `"number"`.
+- `{"unknown:": "<Type>"}`: a value of that type that is not known, for `ResetAddr` arguments and to declare a global
+  that another file defines.
+- `{"conf:": {"value": 2, "confidence": 0.5, "lastMeasured": "31.12.2026 18:00:00"}}`: a literal with its confidence, for
+  property values and, without `lastMeasured`, for global variables and Function arguments.
+
+The full rules are in [SEMANTIC_RULES.md](documentation/SEMANTIC_RULES.md).
+
 ## Supported backends
 
 | Target | Flag           | Output               |

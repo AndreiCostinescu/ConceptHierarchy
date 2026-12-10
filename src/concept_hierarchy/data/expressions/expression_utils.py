@@ -15,6 +15,21 @@
 
 from enum import Enum
 
+UNKNOWN_VALUE_MARKER = "unknown:"
+CONFIDENCE_MARKER = "conf:"
+
+
+class ConfidencePlace(Enum):
+    """Whether a place can store a confidence, and with it whether ``conf:`` may be written there."""
+
+    NONE = 0
+    VALUE = 1  # a Function argument or global variable
+    PROPERTY = 2  # additionally with "lastMeasured"
+
+
+def is_marked_expression(json_value: object, marker: str) -> bool:
+    return isinstance(json_value, dict) and len(json_value) == 1 and marker in json_value
+
 
 class ValueDomainArgumentProvenance(Enum):
     ANY = "Any"

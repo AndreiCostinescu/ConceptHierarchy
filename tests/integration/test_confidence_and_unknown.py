@@ -12,13 +12,18 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""``associateWithStandardSerialization`` and ``outputConfidence``."""
+"""``associateWithStandardSerialization``, ``outputConfidence``, ``unknown:`` and ``conf:``."""
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
+from concept_hierarchy.data.expressions.subexpressions import ConfidenceExpression, UnknownValueExpression
+from concept_hierarchy.definitions.concept_hierarchy import ConceptHierarchyDefinition
 from concept_hierarchy.errors import ConceptHierarchyError
+from concept_hierarchy.validator.checker import ConceptHierarchyChecker
 from tests.integration.test_expression_parsing import build_hierarchy, check_hierarchy, error_messages
 
 
@@ -103,3 +108,164 @@ class TestOutputConfidence:
 
     def test_not_for_value_domains(self):
         assert "extra keys" in rejected({"Moment": value_domain(outputConfidence="product")})
+
+
+UNKNOWN = {"unknown:": "Integer"}
+
+
+def caller(argument: object, provenance: str = "ResetAddr") -> dict:
+    return {
+        "F": function({"out": ["Integer", "Modify", provenance], "res": "Integer"}),
+        "G": function({"x": "Integer", "res": "Integer", "_defaultArgumentValues": {"x": {"F": {"out": argument}}}}),
+    }
+
+
+class TestUnknownValue:
+    def test_at_a_reset_addr_argument_and_as_its_default(self):
+        concepts = caller(UNKNOWN)
+        concepts["F"]["data"]["interface"]["_defaultArgumentValues"] = {"out": UNKNOWN}
+        check(concepts)
+
+    @pytest.mark.parametrize("provenance", ["Any", "Addr"])
+    def test_not_at_other_arguments(self, provenance):
+        assert "unknown value is only allowed" in rejected(caller(UNKNOWN, provenance))
+
+    @pytest.mark.parametrize("value", [{"unknown:": "String"}, {"unknown:": "Nothing"}, {"unknown:": 1}])
+    def test_invalid_types(self, value):
+        assert "unknown value" in rejected(caller(value))
+        assert "Provenance violation" not in rejected(caller(value))
+
+    def test_a_declared_global(self):
+        context = check(instances={"g": UNKNOWN})
+        assert isinstance(context.model.instances["g"].value.value, UnknownValueExpression)
+
+
+class TestDeclaredGlobalsAcrossFiles:
+    def check_files(self, tmp_path, root_instances: dict, *external_instances: dict):
+        for index, instances in enumerate(external_instances):
+            (tmp_path / f"{index}.json").write_text(json.dumps({"concepts": {}, "instances": instances}))
+        root = build_hierarchy({}, instances=root_instances)
+        root["external"] = [f"{index}.json" for index in range(len(external_instances))]
+        (tmp_path / "root.json").write_text(json.dumps(root))
+        checker = ConceptHierarchyChecker(ConceptHierarchyDefinition.create_by_parser(str(tmp_path / "root.json")))
+        checker.check()
+        return checker.context.model.instances
+
+    @pytest.mark.parametrize("declared_first", [True, False])
+    def test_the_definition_replaces_the_declaration(self, tmp_path, declared_first):
+        files = [{"g": UNKNOWN}, {"g": 1}]
+        instances = self.check_files(tmp_path, {}, *(files if declared_first else reversed(files)))
+        assert not instances["g"].value.value.is_unknown_value
+
+    def test_two_declarations(self, tmp_path):
+        with pytest.raises(ConceptHierarchyError, match="declared twice"):
+            self.check_files(tmp_path, {"g": 1}, {"g": UNKNOWN}, {"g": UNKNOWN})
+
+    def test_the_definition_must_be_of_the_declared_type(self, tmp_path):
+        with pytest.raises(ConceptHierarchyError, match="is declared as"):
+            self.check_files(tmp_path, {"g": "s:text"}, {"g": UNKNOWN})
+
+
+def conf(value: object = 1, **content) -> dict:
+    return {"conf:": {"value": value, **content}}
+
+
+ASSOCIATED = {
+    "Moment": value_domain("timestamp"),
+    "Certainty": value_domain("number", {"type": "string", "pattern": "^s:"}),
+}
+
+
+class TestConfidenceOfGlobals:
+    @pytest.mark.parametrize("value", [conf(), conf(confidence=0.5), conf({"Integer": 2}, confidence=0)])
+    def test_accepted(self, value):
+        context = check(instances={"g": value})
+        assert isinstance(context.model.instances["g"].value.value, ConfidenceExpression)
+        assert context.model.instances["g"].value_type.full_name == "Integer"
+
+    def test_the_confidence_may_be_an_expression_of_the_associated_value_domain(self):
+        check(ASSOCIATED, {"g": conf(confidence={"Certainty": "s:high"})})
+
+    @pytest.mark.parametrize(
+        ("value", "message"),
+        [
+            (conf(confidence=2), "not in [0, 1]"),
+            (conf(confidence="s:high"), "no ValueDomain is associated"),
+            (conf(lastMeasured="s:31.12.2026 18:00:00"), "expected an object"),
+            ({"conf:": {"confidence": 1}}, "Could not determine the type"),
+        ],
+    )
+    def test_rejected(self, value, message):
+        assert message in rejected(instances={"other": 1, "g": value})
+
+
+class TestConfidenceOfArguments:
+    @pytest.mark.parametrize("provenance", ["Any", "NoAddr"])
+    def test_at_an_argument_and_as_its_default(self, provenance):
+        interface = {"x": ["Integer", "Get", provenance], "res": "Integer"}
+        concepts = {
+            "F": function({**interface, "_defaultArgumentValues": {"x": conf(confidence=0.5)}}),
+            "G": function({"y": "Integer", "res": "Integer", "_defaultArgumentValues": {"y": {"F": {"x": conf()}}}}),
+        }
+        check(concepts)
+
+    @pytest.mark.parametrize("provenance", ["Addr", "ResetAddr"])
+    def test_not_at_addressable_places(self, provenance):
+        assert "Provenance violation" in rejected(caller(conf(), provenance))
+
+    def test_an_evaluation_is_not_a_literal(self):
+        concepts = caller(conf({"F": {"out": 1}}), "Any")
+        assert "must be a literal" in rejected(concepts)
+
+    def test_no_last_measured(self):
+        value = conf(lastMeasured="31.12.2026 18:00:00")
+        assert "expected an object" in rejected(caller(value, "Any"))
+
+    def test_not_in_a_member_of_a_literal(self):
+        schema = {"type": "object", "additionalProperties": False, "properties": {"v": {"type": "Integer"}}}
+        concepts = {"Box": value_domain(instantiation=schema)}
+        check(concepts, {"b": {"Box": {"v": 1}}})
+        assert "only allowed for Function arguments" in rejected(concepts, {"b": {"Box": {"v": conf()}}})
+
+
+class TestConfidenceOfProperties:
+    CONCEPTS = {
+        "Pet": {"directParents": ["Concept"], "data": {"properties": {"age": {"valueDomain": "Integer"}}}},
+        "Data": value_domain(
+            instantiation={"type": "object", "additionalProperties": False, "properties": [["props(Pet)", "x"]]}
+        ),
+    }
+
+    def data(self, age: object) -> dict:
+        return {"n": 1, "d": {"Data": {"age": age}}}
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            conf(2, confidence=0.5),
+            conf(2, lastMeasured="31.12.2026 18:00:00"),
+            conf(2, lastMeasured="s:2026-12-31-18-00-00:000000001"),
+        ],
+    )
+    def test_accepted(self, value):
+        check(self.CONCEPTS, self.data(value))
+
+    def test_as_the_default_of_a_static_property(self):
+        age = {"valueDomain": "Integer", "static": True, "default": conf(2, lastMeasured="31.12.2026 18:00:00")}
+        check({"Pet": {"directParents": ["Concept"], "data": {"properties": {"age": age}}}})
+
+    def test_last_measured_may_be_an_expression_of_the_associated_value_domain(self):
+        check({**self.CONCEPTS, **ASSOCIATED}, self.data(conf(2, lastMeasured={"Moment": "s:now"})))
+
+    @pytest.mark.parametrize(
+        ("value", "message"),
+        [
+            (conf(2, lastMeasured="s:yesterday"), "no ValueDomain is associated"),
+            (conf(2, confidence=-1), "not in [0, 1]"),
+            (conf("s:two"), "conf:"),
+            (conf("n"), "must be a literal"),
+            (conf({"unknown:": "Integer"}), "unknown value"),
+        ],
+    )
+    def test_rejected(self, value, message):
+        assert message in rejected(self.CONCEPTS, self.data(value))

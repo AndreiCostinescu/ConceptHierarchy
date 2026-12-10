@@ -18,8 +18,10 @@ from abc import ABC, abstractmethod
 from typing import Callable, Iterator, Type
 
 from concept_hierarchy.data.expressions.expression_utils import (
+    UNKNOWN_VALUE_MARKER,
     FunctionArgumentAccessor,
     FunctionArgumentProvenance,
+    is_marked_expression,
 )
 from concept_hierarchy.data.types.concept_hierarchy_types import TypeValue
 
@@ -58,6 +60,7 @@ class ExpressionValue(ABC):
         """
 
     kind_name: str = ""
+    is_unknown_value: bool = False
     """A reader-facing name for this kind of expression, used in diagnostics."""
 
     @property
@@ -165,6 +168,16 @@ class Expression:
         Every violation is reported, not the first: a value can fail both axes, and hearing about only one
         of them sends the reader looking in the wrong place.
         """
+        if not self.value.is_valid and is_marked_expression(self.unparsed, UNKNOWN_VALUE_MARKER):
+            return None  # keep the reason why it could not be parsed
+        if self.value.is_unknown_value:
+            if self.required_provenance_type == FunctionArgumentProvenance.RESET_ADDR:
+                return None
+            return (
+                f"Provenance violation: an unknown value is only allowed for a "
+                f"{FunctionArgumentProvenance.RESET_ADDR.value} output or as a global declaration, not for "
+                f"{self.required_provenance_type.value} provenance"
+            )
         violations: list[str] = []
         kind = self.value.kind_name or type(self.value).__name__
         addressable_provenances = (FunctionArgumentProvenance.ADDR, FunctionArgumentProvenance.RESET_ADDR)

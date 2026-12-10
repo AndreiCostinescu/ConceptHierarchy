@@ -201,6 +201,7 @@ class ConceptHierarchyDefinition:
 
         self.default_serializations: dict[str, str] = {}
         self.standard_serializations: dict[str, str] = {}  # standard serialization -> ValueDomain
+        self.global_declarations: dict[str, tuple[object, LocationId]] = {}  # {"unknown:": ...} globals
 
         self.external_concept_data_resolver = None
 

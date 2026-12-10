@@ -385,6 +385,10 @@ class ExpressionValidator(ExpressionParserValidator):
         f = self.context.model.functions[f_name]
         return set(f.evaluation_argument_types) - set(f.evaluation_default_arguments)
 
+    def get_standard_serialization_type(self, serialization: str, location_id: LocationId) -> InstantiatedType | None:
+        value_domain = self.context.ch.standard_serializations.get(serialization)
+        return None if value_domain is None else self.create_instantiated_type(value_domain, location_id)
+
     def get_function_argument_interface(
         self, f_name, f_arg_name
     ) -> tuple[TypeValue, FunctionArgumentAccessor, FunctionArgumentProvenance]:

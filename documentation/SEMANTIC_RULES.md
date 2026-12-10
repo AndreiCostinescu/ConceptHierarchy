@@ -864,3 +864,13 @@ When a string expression matches the name of a template variable, that variable 
 
 - **Source:** `data/parsers/expression_parser.py` — `_parse_syntax_of_expression`
 - **Location:** the expression's location
+
+### 14.8 `unknown:` values
+`{"unknown:": "<Type>"}` is a fresh, unbound value of a subtype of the expected type. It is only allowed for a `ResetAddr` argument and as the declaration of a global variable. A global is declared at most once; the definition in another file replaces the declaration and must be of the declared type.
+
+- **Source:** `data/parsers/expression_parser.py` — `_parse_unknown_value`; `validator/checker.py`
+
+### 14.9 `conf:` values
+`{"conf:": {"value": V, "confidence": C, "lastMeasured": T}}` is allowed for Function arguments and their defaults, global variables (both without `lastMeasured`) and property values selected by `props`/`funcs` and static property defaults, but not for other members of a `ValueDomain` literal. It is not addressable, so `Addr` and `ResetAddr` places reject it. `V` is a literal, not a variable or Function evaluation; `C` is a number in [0, 1] or an expression of the `number` ValueDomain; `T` is a timestamp (`dd.mm.yyyy HH:MM:SS` or `YYYY-MM-DD-HH-MM-SS[:nnnnnnnnn]`) or an expression of the `timestamp` ValueDomain.
+
+- **Source:** `data/parsers/expression_parser.py` — `parse_confidence_expression`

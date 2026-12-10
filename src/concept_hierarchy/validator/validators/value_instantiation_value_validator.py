@@ -18,6 +18,7 @@ from concept_hierarchy.data.contexts.context import ConceptHierarchyContext, Tem
 from concept_hierarchy.data.contexts.variable_context import VariableContext, VariableStackFrame
 from concept_hierarchy.data.expressions.expression import Expression
 from concept_hierarchy.data.expressions.expression_utils import (
+    ConfidencePlace,
     ExpressionProvenance,
     FunctionArgumentAccessor,
     FunctionArgumentProvenance,
@@ -27,7 +28,10 @@ from concept_hierarchy.data.expressions.expression_utils import (
 from concept_hierarchy.data.expressions.instantiated_value import ParsedCustomValue, ParsedValue
 from concept_hierarchy.data.expressions.subexpressions import ExpressionAttempt, IllFormedExpression
 from concept_hierarchy.data.jsonschema import CHSchemaNode
-from concept_hierarchy.data.parsers.expression_parser import parse_expression, parse_function_evaluation_expression
+from concept_hierarchy.data.parsers.expression_parser import (
+    parse_expression,
+    parse_function_evaluation_expression,
+)
 from concept_hierarchy.data.parsers.template_argument_constraint_parser import parse_constraint_definition
 from concept_hierarchy.data.parsers.value_instantiation_parser import ValueInstantiationContext
 from concept_hierarchy.data.type_template_variables.constraint_formula import (
@@ -66,6 +70,7 @@ class ValueValidator(ValueInstantiationContext):
         expansion_depth: int,
         function_interpretation: FunctionInterpretation,
         access: FunctionArgumentAccessor = FunctionArgumentAccessor.GET,
+        confidence_place: ConfidencePlace = ConfidencePlace.NONE,
     ) -> tuple[Expression | None, list[ConceptHierarchyError]]:
         expr = parse_expression(
             value,
@@ -77,6 +82,7 @@ class ValueValidator(ValueInstantiationContext):
             template_substitution=template_substitution,
             expansion_depth=expansion_depth,
             function_interpretation=function_interpretation,
+            confidence_place=confidence_place,
         )
         if expr.is_valid:
             return expr, []

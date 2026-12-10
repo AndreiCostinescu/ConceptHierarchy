@@ -433,6 +433,47 @@ class NarrowExpression(InstExpression):
         super().__init__(value, value_type, is_strict_subtype)
 
 
+class UnknownValueExpression(ExpressionValue):
+    """``{"unknown:": "<Type>"}``: a fresh, unbound value of that Type."""
+
+    kind_name = "unknown value"
+    is_unknown_value = True
+
+    @property
+    def is_template_dependent(self) -> bool:
+        return self.value_type.depends_on_templates
+
+    @property
+    def is_fully_parsed(self) -> bool:
+        return True
+
+    def get_subexpressions(self) -> Iterator[Expression]:
+        yield from []
+
+
+class ConfidenceExpression(ExpressionValue):
+    """``{"conf:": {"value": ..., "confidence": ..., "lastMeasured": ...}}``"""
+
+    kind_name = "value with confidence"
+
+    def __init__(self, value: Expression, confidence: float | Expression, last_measured: str | Expression | None):
+        super().__init__(value_type=value.value_type, is_strict_subtype=value.is_strict_subtype)
+        self.value = value
+        self.confidence = confidence
+        self.last_measured = last_measured
+
+    @property
+    def is_template_dependent(self) -> bool:
+        return any(e.is_value_template_dependent for e in self.get_subexpressions())
+
+    @property
+    def is_fully_parsed(self) -> bool:
+        return all(e.is_fully_parsed for e in self.get_subexpressions())
+
+    def get_subexpressions(self) -> Iterator[Expression]:
+        yield from (e for e in (self.value, self.confidence, self.last_measured) if isinstance(e, Expression))
+
+
 class ExpressionKind(Enum):
     """The alternatives ``_parse_syntax_of_expression_with_instantiated_type`` searches over."""
 
