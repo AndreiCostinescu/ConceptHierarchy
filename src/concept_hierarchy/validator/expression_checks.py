@@ -755,7 +755,8 @@ def check_expressions_in_concept_hierarchy(context: ConceptHierarchyContext):
         context.reset_template_context()
 
     # Check types in the Concept Hierarchy (property default values, Function argument default values, etc.)
-    for c_name, c in context.ch.concepts.items():
+    for c_name in context.ch.concept_topo_sort:  # static members are read from the defining parent
+        c = context.ch.concepts[c_name]
         if isinstance(c, DomainConceptDefinition):
             check_expressions_in_domain_concept_definition(c, context.model.domain_concepts[c_name], context)
         if isinstance(c, ValueDomainDefinition):

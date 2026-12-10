@@ -686,7 +686,8 @@ def _check_schema_reference(
 
 def check_types_in_concept_hierarchy(context: ConceptHierarchyContext):
     # First process template types
-    for c_name, c in context.ch.concepts.items():
+    for c_name in context.ch.concept_topo_sort:  # a substitution reads the parent's
+        c = context.ch.concepts[c_name]
         context.model.concepts[c_name].instantiable = not c.abstract
         if isinstance(c, HiddenImplementationDefinition):
             check_types_in_hidden_implementation_definition(c, context.model.value_domains[c_name], context)

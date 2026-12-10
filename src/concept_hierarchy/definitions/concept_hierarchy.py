@@ -35,7 +35,10 @@ class ConceptHierarchyDefinition:
     model_instances: str = "instances"
     model_external: str = "external"
     model_concepts_external: str = "external"
-    model_keywords: set[str] = {model_name, model_metadata, model_concepts, model_instances, model_external}
+    model_schema: str = "$schema"
+    model_description: str = "description"
+    model_root_only_keywords: set[str] = {model_name, model_metadata, model_concepts, model_instances}
+    model_keywords: set[str] = model_root_only_keywords | {model_external, model_schema, model_description}
 
     metadata_expansion_depth_limit_for_default_instantiation_expressions: str = (
         "maxExpansionDepthForDefaultInstantiationExpressions"

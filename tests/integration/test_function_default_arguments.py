@@ -967,7 +967,7 @@ class TestAGroundingIsHandedBackToTheDeclaration:
         sub = {
             "SubG": {
                 "directParents": ["BaseG"],
-                "data": {"templateContext": {"order": []}, "interface": {"res": "Integer"}},
+                "data": {"templateContext": {"order": []}, "interface": {}},
             }
         }
         user = function("UserG", {"x": ["Integer"], "res": "Integer"}, {"x": {"SubG": {"arg1": 1}}}, template=GROUND)

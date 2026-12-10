@@ -91,6 +91,22 @@ class ConceptHierarchyChecker:
         return read_json_file(file), file, str(Path(file).parent)
 
     @staticmethod
+    def is_concepts_shorthand(data: dict, location_id: LocationId) -> bool:
+        """Whether ``data`` is a plain object of concepts rather than a Concept Hierarchy definition."""
+        keys = set(data)
+        if not keys & ConceptHierarchyDefinition.model_root_only_keywords:
+            return not keys or not keys <= ConceptHierarchyDefinition.model_keywords
+        extra_keys = sorted(keys - ConceptHierarchyDefinition.model_keywords)
+        if extra_keys:
+            raise CHSyntaxError(
+                f"Found extra keys {extra_keys!r} in the Concept Hierarchy definition! Allowed are "
+                f"{sorted(ConceptHierarchyDefinition.model_keywords)!r}",
+                location_id=location_id + [extra_keys[0]],
+                part=PathPart.KEY,
+            )
+        return False
+
+    @staticmethod
     def alias_target_names(target: str) -> tuple[str, ...]:
         """
         Every concept name the alias target ``target`` mentions: its head, plus each template argument, at
@@ -305,7 +321,10 @@ class ConceptHierarchyChecker:
                     part=PathPart.VALUE,
                 )
             visited_files.add(ext_file)
-            is_shortform = ConceptHierarchyDefinition.model_concepts not in external_data_of_concepts
+            # a file holding only "external" lists further concept files here
+            is_shortform = set(external_data_of_concepts) == {ConceptHierarchyDefinition.model_external} or (
+                self.is_concepts_shorthand(external_data_of_concepts, external_location_id)
+            )
             if is_shortform:
                 external_data_of_concepts = {ConceptHierarchyDefinition.model_concepts: external_data_of_concepts}
             ext_concepts, ext_instances, ext_concept_locations, ext_instance_locations = (
@@ -343,6 +362,7 @@ class ConceptHierarchyChecker:
                 location_id=instances_location_id,
                 part=PathPart.VALUE,
             )
+        instance_definition = dict(instance_definition)
         instance_locations = {instance_name: instances_location_id for instance_name in instance_definition}
 
         # -- external (optional) --------------------------------------------
@@ -371,7 +391,7 @@ class ConceptHierarchyChecker:
             ]
             try:
                 external_data_of_ch, ext_file, ext_file_dir = ConceptHierarchyChecker.read_concept_hierarchy(
-                    external_ch_file, self.ch.path_to_root_dir, visited_files, external_location_id
+                    external_ch_file, file_dir, visited_files, external_location_id
                 )
             except FileNotFoundError:
                 raise CHSyntaxError(
@@ -388,7 +408,7 @@ class ConceptHierarchyChecker:
                     part=PathPart.VALUE,
                 )
             visited_files.add(ext_file)
-            is_shortform = ConceptHierarchyDefinition.model_concepts not in external_data_of_ch
+            is_shortform = self.is_concepts_shorthand(external_data_of_ch, external_location_id)
             if is_shortform:
                 external_data_of_ch = {ConceptHierarchyDefinition.model_concepts: external_data_of_ch}
             ext_concepts, ext_instances, ext_concept_locations, ext_instance_locations = (
@@ -410,17 +430,17 @@ class ConceptHierarchyChecker:
                 concept_definition[ext_concept_name] = ext_concept_data
             concept_locations.update(ext_concept_locations)
             for ext_instance_name, ext_instance_data in ext_instances.items():
-                if ext_instance_name in concept_definition:
+                if ext_instance_name in instance_definition:
                     raise CHSemanticError(
                         f"Found duplicate instance {ext_instance_name} defined at locations:\n"
-                        f"\t[{(concept_locations[ext_instance_name] + [ext_instance_name])!r}] and\n"
-                        f"\t[{(ext_concept_locations[ext_instance_name] + [ext_instance_name])!r}]!\n"
+                        f"\t[{(instance_locations[ext_instance_name] + [ext_instance_name])!r}] and\n"
+                        f"\t[{(ext_instance_locations[ext_instance_name] + [ext_instance_name])!r}]!\n"
                         f"Merging external files failed: duplicate instances are not allowed!",
                         location_id=external_location_id,
                         part=PathPart.VALUE,
                     )
                 instance_definition[ext_instance_name] = ext_instance_data
-            instance_locations.update(ext_instance_locations)
+                instance_locations[ext_instance_name] = ext_instance_locations[ext_instance_name]
 
         return concept_definition, instance_definition, concept_locations, instance_locations
 
@@ -450,16 +470,11 @@ class ConceptHierarchyChecker:
             raise CHSyntaxError("Concept Hierarchy definition must be a JSON object!", location_id=base_location_id)
         concept_hierarchy = self.ch.definition_data
 
-        # interpret either as a meta-definition, or a direct definition of concepts
-        ch_keys = set(concept_hierarchy.keys())
-        shorthand_concept_hierarchy_concept_only_definition = False
-        if not (ch_keys <= ConceptHierarchyDefinition.model_keywords):
-            # interpret this as a definition of concepts
+        shorthand_concept_hierarchy_concept_only_definition = self.is_concepts_shorthand(
+            concept_hierarchy, base_location_id
+        )
+        if shorthand_concept_hierarchy_concept_only_definition:
             concept_hierarchy = {ConceptHierarchyDefinition.model_concepts: concept_hierarchy}
-            shorthand_concept_hierarchy_concept_only_definition = True
-        elif len(ch_keys) == 0:
-            concept_hierarchy = {ConceptHierarchyDefinition.model_concepts: {}}
-            shorthand_concept_hierarchy_concept_only_definition = True
 
         # -- hierarchy name (optional: default "ConceptHierarchy") ----------
         self.ch.name = concept_hierarchy.get(ConceptHierarchyDefinition.model_name, "ConceptHierarchy")
@@ -701,7 +716,12 @@ class ConceptHierarchyChecker:
         # check domain_concept, value_domain, and function data!
         self.ch.all_domain_concept_properties = {}  # reset from previous checks
         self.ch.all_domain_concept_functions = {}  # reset from previous checks
-        for c_name, c in self.ch.concepts.items():
+        failed_concepts: set[str] = set()
+        for c_name in self.ch.concept_topo_sort:  # parents first: their data is needed to check their children
+            c = self.ch.concepts[c_name]
+            if failed_concepts.intersection(c.parents):
+                failed_concepts.add(c_name)
+                continue
             try:
                 c.concept_data_check()  # from now on, one can call c.location_of()
                 if isinstance(c, HiddenImplementationDefinition):
@@ -1115,6 +1135,7 @@ class ConceptHierarchyChecker:
                         )
             except ConceptHierarchyError as e:
                 errors.append(e)
+                failed_concepts.add(c_name)
         # check distinctness of hierarchy only after all concepts' distinctFrom and distinctGroup entries were processed
         for c_name, c in self.ch.concepts.items():
             if len(c.parents) < 2:
