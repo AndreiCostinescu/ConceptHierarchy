@@ -37,7 +37,7 @@ class ValueDomainDefinition(HiddenImplementationDefinition):
         value_domain_default_serialization,
     }
     allowed_default_serializations: set[str] = {"null", "boolean", "integer", "number", "string"}
-    argument_provenance_types = {"Any", "Addr"}
+    argument_provenance_types = {"Any", "Addr", "NoAddr"}
 
     def __init__(self, name: str, definition_data: object, definition_location_id: LocationId):
         super().__init__(name, definition_data, definition_location_id)

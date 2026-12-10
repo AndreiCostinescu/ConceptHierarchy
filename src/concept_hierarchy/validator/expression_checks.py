@@ -466,8 +466,8 @@ def init_expressions(context: ConceptHierarchyContext):
                     parsed_default_value_expr = parse_expression(
                         default_arg_expr_value,
                         c.evaluation_argument_types[default_arg_name],
-                        FunctionArgumentProvenance.ANY,
-                        FunctionArgumentAccessor.GET,
+                        c.evaluation_argument_provenance_type[default_arg_name],
+                        c.evaluation_argument_access_type[default_arg_name],
                         context.expression_parser_validator,
                         default_args_location_id + [default_arg_name],
                         parse_template_expressions_without_type_checks=True,
@@ -742,8 +742,8 @@ def check_expressions_in_concept_hierarchy(context: ConceptHierarchyContext):
                 parsed_default_value_expr = parse_expression(
                     default_arg_expr_value,
                     c.evaluation_argument_types[default_arg_name],
-                    FunctionArgumentProvenance.ANY,
-                    FunctionArgumentAccessor.GET,
+                    c.evaluation_argument_provenance_type[default_arg_name],
+                    c.evaluation_argument_access_type[default_arg_name],
                     context.expression_parser_validator,
                     default_arg_location_id,
                     parse_template_expressions_without_type_checks=True,

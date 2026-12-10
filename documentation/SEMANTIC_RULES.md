@@ -433,6 +433,11 @@ A variable whose name depends on the runtime value of argument `X` cannot be pla
 
 ---
 
+### 7.12 Argument accessor and provenance
+After the type, an argument may name one accessor (`Get`, `Modify`, `GetModify`) and one provenance (`Any`, `Addr`, `ResetAddr`, `NoAddr`), in either order; a result only `Get`/`Modify` and `Addr`/`NoAddr` (default). A `NoAddr` argument is `Get`. Default values must satisfy both. `CustomFunction` interfaces follow the same rules.
+
+- **Source:** `definitions/concept_definition_functions.py` — `split_argument_definition`
+
 ## 8. External Data
 
 ### 8.1 External data files must be resolvable

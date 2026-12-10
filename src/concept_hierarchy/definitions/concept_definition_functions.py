@@ -43,8 +43,10 @@ class FunctionDefinition(HiddenImplementationDefinition):
         function_sub_scopes,
     }
     evaluation_interface_keywords: set[str] = {function_result, function_default_argument_values}
-    argument_provenance_types: list[str] = ["Any", "Addr", "ResetAddr"]
+    argument_provenance_types: list[str] = ["Any", "Addr", "ResetAddr", "NoAddr"]
     argument_access_types: list[str] = ["Get", "Modify", "GetModify"]
+    result_provenance_types: list[str] = ["NoAddr", "Addr"]
+    result_access_types: list[str] = ["Get", "Modify"]
     default_function_instantiation_schema = {"type": "object", "maxProperties": 0, "additionalProperties": False}
 
     def __init__(self, name: str, definition_data: object, definition_location_id: LocationId):
@@ -298,41 +300,58 @@ class FunctionDefinition(HiddenImplementationDefinition):
             raise CHSyntaxError(
                 f"{self.definition_type()} argument type definitions must be either a JSON string "
                 f"(defining the argument's type) or an array of at least 1 and at most 3 string items "
-                f"(defining the argument's type, its access type, and its provenance type)!\n\t"
+                f"(the argument's type, then its access and/or provenance type)!\n\t"
                 f"Got {arg_type_def!r}",
                 location_id=self.location_id(FunctionDefinition.function_interface, arg_name),
                 part=PathPart.VALUE,
             )
-        elif isinstance(arg_type_def, str):
-            arg_type = arg_type_def
-            arg_provenance_type = self.argument_provenance_types[0]
-            arg_access_type = self.argument_access_types[0]
-        else:
-            arg_type = arg_type_def[0]
-            if len(arg_type_def) > 1:
-                arg_provenance_type = arg_type_def[1]
-                if len(arg_type_def) > 2:
-                    arg_access_type = arg_type_def[2]
-                else:
-                    arg_access_type = self.argument_access_types[0]
+        try:
+            return self.split_argument_definition(arg_name, arg_type_def)
+        except ValueError as e:
+            raise CHSyntaxError(
+                str(e),
+                location_id=self.location_id(FunctionDefinition.function_interface, arg_name),
+                part=PathPart.VALUE,
+            ) from None
+
+    @classmethod
+    def split_argument_definition(cls, arg_name: str, arg_type_def: str | list) -> tuple[str, str, str]:
+        """``(type, provenance, access)`` of an interface entry; raises ``ValueError`` if its characters are invalid."""
+        is_result = arg_name == cls.function_result
+        access_types = cls.result_access_types if is_result else cls.argument_access_types
+        provenance_types = cls.result_provenance_types if is_result else cls.argument_provenance_types
+        arg_type, *characters = [arg_type_def] if isinstance(arg_type_def, str) else arg_type_def
+        arg_access_type, arg_provenance_type = None, None
+        for character in characters:
+            if arg_access_type is None and character in access_types:
+                arg_access_type = character
+            elif arg_provenance_type is None and character in provenance_types:
+                arg_provenance_type = character
             else:
-                arg_provenance_type = self.argument_provenance_types[0]
-                arg_access_type = self.argument_access_types[0]
-        if arg_provenance_type not in self.argument_provenance_types:
-            raise CHSyntaxError(
-                f"{self.definition_type()} argument provenance definitions must be "
-                f"{self.argument_provenance_types!r}, not {arg_provenance_type}",
-                location_id=self.location_id(FunctionDefinition.function_interface, arg_name),
-                part=PathPart.VALUE,
-            )
-        if arg_access_type not in self.argument_access_types:
-            raise CHSyntaxError(
-                f"{self.definition_type()} argument accessor definitions must be "
-                f"{self.argument_access_types!r}, not {arg_access_type}",
-                location_id=self.location_id(FunctionDefinition.function_interface, arg_name),
-                part=PathPart.VALUE,
-            )
+                raise ValueError(
+                    f"{'A result' if is_result else 'An argument'} takes at most one accessor of {access_types!r} and "
+                    f"one provenance of {provenance_types!r}, got {arg_type_def!r}"
+                )
+        arg_access_type = arg_access_type or "Get"
+        arg_provenance_type = arg_provenance_type or ("NoAddr" if is_result else "Any")
+        if not is_result and arg_provenance_type == "NoAddr" and arg_access_type != "Get":
+            raise ValueError(f"A NoAddr argument can not be modified: {arg_type_def!r}")
         return arg_type, arg_provenance_type, arg_access_type
+
+    def check_output_confidence(self):
+        key = FunctionDefinition.function_output_confidence
+        self.output_confidence = self.data.get(key)
+        if self.output_confidence is None:
+            return
+        schemes = self.output_confidence
+        schemes = list(schemes.values()) if isinstance(schemes, dict) else [schemes]
+        if any(scheme not in self.output_confidence_schemes for scheme in schemes):
+            raise CHSyntaxError(
+                f'"{key}" of {self.name} must be one of {self.output_confidence_schemes}, or an object mapping outputs '
+                f"to them, not {self.output_confidence!r}",
+                location_id=self.location_id(key),
+                part=PathPart.VALUE,
+            )
 
     def concept_data_check(self):
         super().concept_data_check()

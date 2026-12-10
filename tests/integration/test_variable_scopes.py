@@ -1137,3 +1137,48 @@ class TestWhereADuplicateVariableIsReported:
             site.endswith('"CreateLocalVariable<Boolean>": "addNewVariablesInExistingScope": "variableName"')
             for site in sites
         ), sites
+
+
+@pytest.mark.parametrize(
+    ("name", "definition"),
+    [("n", ["s:Integer", "NoAddr"]), ("n", ["s:Integer", "Addr", "Modify"]), ("res", ["s:Integer", "NoAddr", "Get"])],
+)
+def test_custom_function_interface_characters(name, definition):
+    check(probe(custom_function(1, interface={name: definition})))
+
+
+@pytest.mark.parametrize("definition", [["s:Integer", "Any"], ["s:Integer", "GetModify"]])
+def test_custom_function_interface_rejects_invalid_result_characters(definition):
+    rejection(probe(custom_function(1, interface={"res": definition})))
+
+
+def with_defaults(defaults: dict, **arguments: object) -> dict:
+    return probe(custom_function(1, interface={**arguments, "_defaultArgumentValues": defaults}))
+
+
+@pytest.mark.parametrize(
+    ("defaults", "arguments"),
+    [
+        ({"n": 1}, {"n": "s:Integer"}),
+        ({"n": "m"}, {"n": ["s:Integer", "Addr"], "m": "s:Integer"}),
+        ({"n": integer_site("m")}, {"n": ["s:Integer", "NoAddr"], "m": "s:Integer"}),
+    ],
+)
+def test_custom_function_defaults(defaults, arguments):
+    check(with_defaults(defaults, **arguments))
+
+
+@pytest.mark.parametrize(
+    ("defaults", "arguments", "message"),
+    [
+        ({"n": 1}, {"n": ["s:Integer", "Addr"]}, "Provenance violation"),
+        ({"n": "m"}, {"n": ["s:Integer", "NoAddr"], "m": "s:Integer"}, "Provenance violation"),
+        ({"n": "s:x"}, {"n": "s:Integer"}, "n"),
+        ({"x": 1}, {"n": "s:Integer"}, "not an argument"),
+        ({"n": "m", "m": "n"}, {"n": "s:Integer", "m": "s:Integer"}, "Cyclic default"),
+        ({"n": "n"}, {"n": "s:Integer"}, "Cyclic default"),
+        ({}, {"n": ["s:Integer", "NoAddr", "Modify"]}, "can not be modified"),
+    ],
+)
+def test_invalid_custom_function_defaults(defaults, arguments, message):
+    assert message in messages(rejection(with_defaults(defaults, **arguments)))

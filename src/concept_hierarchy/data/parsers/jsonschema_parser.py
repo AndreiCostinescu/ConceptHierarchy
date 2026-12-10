@@ -153,6 +153,7 @@ class CHSchemaValidator(ABC):
     argument_provenance_types: set[str] = {
         ValueDomainArgumentProvenance.ANY.value,
         ValueDomainArgumentProvenance.ADDR.value,
+        ValueDomainArgumentProvenance.NO_ADDR.value,
     }
 
     @abstractmethod
@@ -317,7 +318,7 @@ def _expand_array_shorthand(raw: list, location_id: LocationId, state: _State) -
         state.record(
             CHSyntaxError(
                 f"Array shorthand must be of the form [<Concept Hierarchy type name>, "
-                f'"{ValueDomainArgumentProvenance.ADDR.value}"|"{ValueDomainArgumentProvenance.ANY.value}"]',
+                f"{sorted(state.context.argument_provenance_types)}]",
                 location_id,
             )
         )
@@ -517,17 +518,16 @@ def _finish_custom_type_node(
             )
         )
 
-    provenance = ValueDomainArgumentProvenance(work.get("provenance", ValueDomainArgumentProvenance.ANY.value))
-    if "provenance" in work and work["provenance"] not in state.context.argument_provenance_types:
+    provenance = work.get("provenance", ValueDomainArgumentProvenance.ANY.value)
+    if provenance not in state.context.argument_provenance_types:
         state.record(
             CHSyntaxError(
-                f'"provenance" must be "{ValueDomainArgumentProvenance.ADDR.value}" or '
-                f'"{ValueDomainArgumentProvenance.ANY.value}", got {work["provenance"]!r}',
+                f'"provenance" must be one of {sorted(state.context.argument_provenance_types)}, got {provenance!r}',
                 location_id=location_id + ["provenance"],
             )
         )
-        provenance = ValueDomainArgumentProvenance.ANY
-    node.provenance = provenance
+        provenance = ValueDomainArgumentProvenance.ANY.value
+    node.provenance = ValueDomainArgumentProvenance(provenance)
 
     if "default" in work:
         node.has_default = True

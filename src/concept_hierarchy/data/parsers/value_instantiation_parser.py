@@ -88,10 +88,13 @@ from jsonschema import Draft7Validator
 from concept_hierarchy.data.expressions.expression import Expression
 from concept_hierarchy.data.expressions.expression_utils import (
     ExpressionProvenance,
+    FunctionArgumentAccessor,
+    FunctionArgumentProvenance,
     FunctionInterpretation,
     split_function_interpretation_marker,
 )
 from concept_hierarchy.data.expressions.instantiated_value import ParsedCustomValue, ParsedStructural, ParsedValue
+from concept_hierarchy.data.expressions.subexpressions import Variable
 from concept_hierarchy.data.jsonschema.parsed_schema import CHSchemaNode
 from concept_hierarchy.data.type_template_variables.constraint_formula import (
     NonStructureConstraintFormula,
@@ -107,7 +110,9 @@ from concept_hierarchy.definitions.concept_definition_domain_concept import (
     DomainConceptDefinition,
     ForPropertyOrFunction,
 )
-from concept_hierarchy.errors import CHSemanticError, ConceptHierarchyError, LocationId, PathPart
+from concept_hierarchy.definitions.concept_definition_functions import FunctionDefinition
+from concept_hierarchy.errors import CHSemanticError, CHSyntaxError, ConceptHierarchyError, LocationId, PathPart
+from concept_hierarchy.utils import topological_sort
 
 # ===========================================================================================================
 # Context seam
@@ -132,6 +137,7 @@ class ValueInstantiationContext(ABC):
         template_substitution: dict | None,
         expansion_depth: int,
         function_interpretation: FunctionInterpretation,
+        access: FunctionArgumentAccessor = FunctionArgumentAccessor.GET,
     ) -> tuple[Expression | None, list[ConceptHierarchyError]]:
         """Parse and validate ``value`` as an expression of ``custom_type``.
 
@@ -610,6 +616,65 @@ def _parse_structural(node: CHSchemaNode, value: object, location_id: LocationId
     return structural
 
 
+def _parse_custom_function_interface(
+    interface: dict, location_id: LocationId, state: _State
+) -> dict[str, InstantiatedType]:
+    """The variables of a `CustomFunction`'s procedure; its defaults follow the rules of a Function's."""
+    new_vars: dict[str, InstantiatedType] = {}
+    characters: dict[str, tuple[FunctionArgumentProvenance, FunctionArgumentAccessor]] = {}
+    for name, definition in interface.items():
+        if name == FunctionDefinition.function_default_argument_values:
+            continue
+        try:
+            type_name, provenance, access = FunctionDefinition.split_argument_definition(name, definition)
+        except ValueError as e:
+            state.record(CHSyntaxError(str(e), location_id + [name]))
+            continue
+        var_type, errors = state.context.parse_type(
+            type_name.removeprefix("s:"), state.template_substitution, location_id
+        )
+        for err in errors:
+            state.record(err)
+        if not errors and name != FunctionDefinition.function_result:
+            new_vars[name] = var_type
+            characters[name] = FunctionArgumentProvenance(provenance), FunctionArgumentAccessor(access)
+
+    defaults_location_id = location_id + [FunctionDefinition.function_default_argument_values]
+    dependencies: dict[str, set[str]] = {name: set() for name in new_vars}
+    with state.context.replace_variable_scope_for_custom_function(new_vars):
+        for name, value in interface.get(FunctionDefinition.function_default_argument_values, {}).items():
+            default_location_id = defaults_location_id + [name]
+            if name not in new_vars:
+                state.record(
+                    CHSemanticError(f"{name!r} is not an argument of this CustomFunction", default_location_id)
+                )
+                continue
+            provenance, access = characters[name]
+            expression, errors = state.context.parse_value_against_custom_type_expression(
+                new_vars[name],
+                provenance,
+                value,
+                default_location_id,
+                state.template_substitution,
+                state.expansion_depth,
+                FunctionInterpretation.UNSPECIFIED,
+                access,
+            )
+            for err in errors:
+                state.record(err)
+            if expression is not None:
+                dependencies[name] = {
+                    e.value.variable_name
+                    for e in expression.all_subexpressions(Variable)
+                    if e.value.variable_name in new_vars and not e.value.is_global_variable
+                }
+    try:
+        topological_sort({name: tuple(used) for name, used in dependencies.items()})
+    except RuntimeError as e:
+        state.record(CHSemanticError(f"Cyclic default argument values: {e}", defaults_location_id))
+    return new_vars
+
+
 # ===========================================================================================================
 # Object structure
 # ===========================================================================================================
@@ -655,26 +720,7 @@ def _parse_object(
                 # Transform interface definition into variables
                 assert isinstance(result, ParsedStructural)
                 assert isinstance(result.value, dict)
-                for new_var, new_var_def in result.value.items():
-                    if isinstance(new_var_def, str):
-                        new_var_type = new_var_def
-                    elif isinstance(new_var_def, list):
-                        new_var_type = new_var_def[0]
-                    else:
-                        raise RuntimeError(
-                            "Expected schema does not match the written interface schema of CustomFunction!"
-                        )
-                    new_var_instantiated_type, errors = state.context.parse_type(
-                        new_var_type[2:] if new_var_type.startswith("s:") else new_var_type,
-                        state.template_substitution,
-                        location_id,
-                    )
-                    if errors:
-                        for err in errors:
-                            state.record(err)
-                    else:
-                        assert new_var_instantiated_type is not None
-                        new_vars[new_var] = new_var_instantiated_type
+                new_vars = _parse_custom_function_interface(result.value, location_id + [key], state)
         else:
             result = child_a(child_schema, location_id + [key], state.new_state(key))
         if result is not None:

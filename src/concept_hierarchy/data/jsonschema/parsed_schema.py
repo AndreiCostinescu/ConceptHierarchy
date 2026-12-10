@@ -252,7 +252,7 @@ class CHSchemaNode:
     it is found by walking down from the container, which is the walk that has to copy it anyway. 
     See `documentation/TODO_VARIADIC_SCHEMA_EXPANSION.md` 2.7.
     """
-    provenance: ExpressionProvenance | None = None  # "Addr" | "Any", only set if is_custom_type
+    provenance: ExpressionProvenance | None = None  # "Addr" | "Any" | "NoAddr", only set if is_custom_type
     has_default: bool = False
     """
     Differentiates `default_expr` being `None` because there is no value, 

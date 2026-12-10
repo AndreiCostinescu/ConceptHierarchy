@@ -84,7 +84,7 @@ ADD_T = add_like("AddT", {})
 BAD_DEFAULT = add_like("BadAdd", {"arg2": "s:x"})
 """``arg2``'s declared default is a String, which no ``BadAdd<Integer>`` can accept."""
 
-MODIFIABLE = function("Modf", {"arg1": ["Integer"], "res": ["Integer", "Any", "Modify"]}, template=GROUND)
+MODIFIABLE = function("Modf", {"arg1": ["Integer"], "res": ["Integer", "Modify"]}, template=GROUND)
 ADDRESSABLE = function("Addrf", {"arg1": ["Integer"], "res": ["Integer", "Addr"]}, template=GROUND)
 LEAF = vd("Leaf", {"type": "object", "additionalProperties": False})
 """A ValueDomain, i.e. a key that names a type which is not a Function."""

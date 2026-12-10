@@ -154,7 +154,7 @@ class Expression:
 
         * **provenance** -- `Addr` demands a *place*, so only a variable, an instance property chain, or a
           Function evaluation with an `Addr` result can satisfy it. Everything else constructs a fresh
-          value, which has no address to give.
+          value, which has no address to give. `NoAddr` demands exactly such a fresh value.
         * **access** -- `Modify` demands that what is written to is of the exact expected type, *and* that
           it may be written to at all. Both apply only to a place. An `Inst`, a `Narrow`, a default
           serialization or a non-`Addr` evaluation may be a strict subtype under `Modify`, because the
@@ -167,12 +167,18 @@ class Expression:
         """
         violations: list[str] = []
         kind = self.value.kind_name or type(self.value).__name__
-        if self.required_provenance_type != FunctionArgumentProvenance.ANY and not self.value.is_addressable:
+        addressable_provenances = (FunctionArgumentProvenance.ADDR, FunctionArgumentProvenance.RESET_ADDR)
+        if self.required_provenance_type in addressable_provenances and not self.value.is_addressable:
             violations.append(
                 f"Provenance violation: {self.required_provenance_type.value} provenance requires an "
                 f"addressable expression (a variable, an instance property chain, or a Function evaluation "
                 f"whose result is {FunctionArgumentProvenance.ADDR.value}); got a "
                 f"{kind} of type {self.value.value_type}"
+            )
+        if self.required_provenance_type == FunctionArgumentProvenance.NO_ADDR and self.value.is_addressable:
+            violations.append(
+                f"Provenance violation: {FunctionArgumentProvenance.NO_ADDR.value} provenance requires a "
+                f"non-addressable expression; got a {kind} of type {self.value.value_type}"
             )
         if self.required_access_type != FunctionArgumentAccessor.GET and self.value.is_addressable:
             if self.is_strict_subtype:

@@ -70,6 +70,15 @@ EXAMPLES_DIR = Path(__file__).resolve().parents[2] / "examples"
 # Scaffold
 # --------------------------------------------------------------------------------------------------
 
+
+def _interface_entry(access: str, provenance: str) -> dict:
+    def array(*characters: str) -> dict:
+        items = ["TypeValue", *({"$ref": f"#/$defs/{c}"} for c in characters)]
+        return {"type": "array", "minItems": 1, "maxItems": 3, "items": items}
+
+    return {"oneOf": ["TypeValue", {"anyOf": [array(access, provenance), array(provenance, access)]}]}
+
+
 CH_PRELUDE: dict[str, dict] = {
     "Concept": {},
     "ValueDomain": {"directParents": ["Concept"], "data": {}, "abstract": True},
@@ -117,7 +126,8 @@ CH_PRELUDE: dict[str, dict] = {
                                     "_defaultArgumentValues": {
                                         "type": "object",
                                         "patternProperties": {"^[a-z][A-Za-z0-9_]*$": True},
-                                    }
+                                    },
+                                    "res": {"$ref": "#/$defs/resultTypeDefinition"},
                                 },
                                 "patternProperties": {
                                     "^[a-z][A-Za-z0-9_]*$": {"$ref": "#/$defs/argumentTypeDefinition"}
@@ -130,19 +140,12 @@ CH_PRELUDE: dict[str, dict] = {
                     },
                 ],
                 "$defs": {
-                    "argumentTypeDefinition": {
-                        "oneOf": [
-                            "TypeValue",
-                            {
-                                "type": "array",
-                                "minItems": 1,
-                                "maxItems": 3,
-                                "items": ["TypeValue", {"$ref": "#/$defs/argAcc"}, {"$ref": "#/$defs/argProv"}],
-                            },
-                        ]
-                    },
-                    "argProv": {"type": "string", "enum": ["Any", "Addr", "ResetAddr"]},
+                    "argumentTypeDefinition": _interface_entry("argAcc", "argProv"),
+                    "resultTypeDefinition": _interface_entry("resAcc", "resProv"),
+                    "argProv": {"type": "string", "enum": ["Any", "Addr", "ResetAddr", "NoAddr"]},
                     "argAcc": {"type": "string", "enum": ["Get", "Modify", "GetModify"]},
+                    "resProv": {"type": "string", "enum": ["Addr", "NoAddr"]},
+                    "resAcc": {"type": "string", "enum": ["Get", "Modify"]},
                 },
             }
         },

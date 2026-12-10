@@ -65,12 +65,13 @@ class ValueValidator(ValueInstantiationContext):
         template_substitution: dict | None,
         expansion_depth: int,
         function_interpretation: FunctionInterpretation,
+        access: FunctionArgumentAccessor = FunctionArgumentAccessor.GET,
     ) -> tuple[Expression | None, list[ConceptHierarchyError]]:
         expr = parse_expression(
             value,
             custom_type,
             provenance,
-            FunctionArgumentAccessor.GET,
+            access,
             self.context.expression_parser_validator,
             location_id,
             template_substitution=template_substitution,

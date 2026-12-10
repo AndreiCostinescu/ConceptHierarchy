@@ -19,6 +19,7 @@ from enum import Enum
 class ValueDomainArgumentProvenance(Enum):
     ANY = "Any"
     ADDR = "Addr"
+    NO_ADDR = "NoAddr"
 
 
 class FunctionResultAccessor(Enum):
@@ -34,6 +35,7 @@ class FunctionArgumentProvenance(Enum):
     ANY = "Any"
     ADDR = "Addr"
     RESET_ADDR = "ResetAddr"
+    NO_ADDR = "NoAddr"
 
 
 class FunctionArgumentAccessor(Enum):
@@ -215,7 +217,9 @@ def get_permitted_expression_types_based_on_provenance_and_access_type(
     provenance_type: ExpressionProvenance, access_type: ExpressionAccess, is_strict_subtype: bool
 ):
     # Build the set of permitted ExpressionTypes for this combination
-    if provenance_type == ExpressionProvenance.ADDR:
+    if provenance_type == ExpressionProvenance.NO_ADDR:
+        permitted = {ExpressionType.VALUE_DOMAIN_LITERAL, ExpressionType.FUNCTION_EVALUATION_NO_ADDR}
+    elif provenance_type == ExpressionProvenance.ADDR:
         if not access_type == ExpressionAccess.MOD:
             # Addr / ResetAddr + Get:
             # Both exact-type and strict-subtype allow Addr functions and variables.

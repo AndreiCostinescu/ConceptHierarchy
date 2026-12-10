@@ -319,21 +319,25 @@ SimpleFunctionEvaluationInterfaceArgumentDefinition
 FunctionEvaluationArgumentDefinition
         ::= ArgumentReference ':' (
                 TypeAppliedValueDomain |
-                (ws '[' TypeAppliedValueDomain (',' AllModifiers (',' AllProvenanceTypes)?)? ']' ws)
+                (ws '[' TypeAppliedValueDomain (',' (AllModifiers (',' AllProvenanceTypes)?
+                                                  | AllProvenanceTypes (',' AllModifiers)?))? ']' ws)
             )
 FunctionEvaluationResultDefinition
         ::= ws '"res"' ws ':' (
                 TypeAppliedValueDomain |
-                (ws '[' TypeAppliedValueDomain (',' BaseModifiers (',' BaseProvenanceTypes)?)? ']' ws)
+                (ws '[' TypeAppliedValueDomain (',' (BaseModifiers (',' ResultProvenanceTypes)?
+                                                  | ResultProvenanceTypes (',' BaseModifiers)?))? ']' ws)
             )
 AllModifiers
         ::= ws ('"Get"' | '"Modify"' | '"GetModify"') ws
 BaseModifiers
         ::= ws ('"Get"' | '"Modify"') ws
 AllProvenanceTypes
-        ::= ws ('"Any"' | '"Addr"' | '"ResetAddr"') ws
+        ::= ws ('"Any"' | '"Addr"' | '"ResetAddr"' | '"NoAddr"') ws
 BaseProvenanceTypes
-        ::= ws ('"Any"' | '"Addr"') ws
+        ::= ws ('"Any"' | '"Addr"' | '"NoAddr"') ws
+ResultProvenanceTypes
+        ::= ws ('"Addr"' | '"NoAddr"') ws
 DefinitionOfArguments
         ::= ws '"_arguments"' ws ':' (ArgumentList | (ws '[' (ArgumentList (',' ArgumentList)*) ']' ws))
 ArgumentList

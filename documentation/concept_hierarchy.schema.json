@@ -353,18 +353,18 @@
         },
         "CHSchemaArrayShorthand": {
           "title": "CH array shorthand",
-          "description": "['<custom type name>', 'Addr'|'Any'] — valid only when the type name is NOT a draft-07 builtin. Builtin-type array shorthands are rejected at runtime.",
+          "description": "['<custom type name>', 'Addr'|'Any'|'NoAddr'] — valid only when the type name is NOT a draft-07 builtin. Builtin-type array shorthands are rejected at runtime.",
           "type": "array",
           "items": [
             { "type": "string", "minLength": 1 },
-            { "type": "string", "enum": ["Addr", "Any"] }
+            { "type": "string", "enum": ["Addr", "Any", "NoAddr"] }
           ],
           "minItems": 2,
           "maxItems": 2
         },
         "CHSchemaObject": {
           "title": "CH schema object",
-          "description": "Full object form. Adds 'provenance' (Addr|Any) and treats 'default' as an unvalidated expression for custom types. All sub-schema positions accept CHSchema, including the string and array shorthands. additionalProperties:false enforces the keyword allowlist; stricter semantic rules (ref only on custom types, custom type name validity, etc.) are enforced at runtime.",
+          "description": "Full object form. Adds 'provenance' (Addr|Any|NoAddr) and treats 'default' as an unvalidated expression for custom types. All sub-schema positions accept CHSchema, including the string and array shorthands. additionalProperties:false enforces the keyword allowlist; stricter semantic rules (ref only on custom types, custom type name validity, etc.) are enforced at runtime.",
           "type": "object",
           "properties": {
             "$ref": {
@@ -392,7 +392,7 @@
 
             "provenance": {
               "type": "string",
-              "enum": ["Addr", "Any"],
+              "enum": ["Addr", "Any", "NoAddr"],
               "description": "CH extension. Only valid when 'type' is a single custom type name; enforced at runtime."
             },
 
@@ -1027,7 +1027,7 @@
               "type": "array",
               "items": [
                 { "$ref": "#/$defs/concepts/$defs/typeAppliedValueDomain" },
-                { "type": "string", "enum": ["Any", "Addr"] }
+                { "type": "string", "enum": ["Any", "Addr", "NoAddr"] }
               ],
               "minItems": 1,
               "maxItems": 2
@@ -1040,14 +1040,28 @@
           "oneOf": [
             { "$ref": "#/$defs/concepts/$defs/typeAppliedValueDomain" },
             {
-              "type": "array",
-              "items": [
-                { "$ref": "#/$defs/concepts/$defs/typeAppliedValueDomain" },
-                { "type": "string", "enum": ["Get", "Modify", "GetModify"] },
-                { "type": "string", "enum": ["Any", "Addr", "ResetAddr"] }
-              ],
-              "minItems": 1,
-              "maxItems": 3
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": [
+                    { "$ref": "#/$defs/concepts/$defs/typeAppliedValueDomain" },
+                    { "type": "string", "enum": ["Get", "Modify", "GetModify"] },
+                    { "type": "string", "enum": ["Any", "Addr", "ResetAddr", "NoAddr"] }
+                  ],
+                  "minItems": 1,
+                  "maxItems": 3
+                },
+                {
+                  "type": "array",
+                  "items": [
+                    { "$ref": "#/$defs/concepts/$defs/typeAppliedValueDomain" },
+                    { "type": "string", "enum": ["Any", "Addr", "ResetAddr", "NoAddr"] },
+                    { "type": "string", "enum": ["Get", "Modify", "GetModify"] }
+                  ],
+                  "minItems": 1,
+                  "maxItems": 3
+                }
+              ]
             }
           ]
         },
@@ -1057,14 +1071,28 @@
           "oneOf": [
             { "$ref": "#/$defs/concepts/$defs/typeAppliedValueDomain" },
             {
-              "type": "array",
-              "items": [
-                { "$ref": "#/$defs/concepts/$defs/typeAppliedValueDomain" },
-                { "type": "string", "enum": ["Get", "Modify"] },
-                { "type": "string", "enum": ["Any", "Addr"] }
-              ],
-              "minItems": 1,
-              "maxItems": 3
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": [
+                    { "$ref": "#/$defs/concepts/$defs/typeAppliedValueDomain" },
+                    { "type": "string", "enum": ["Get", "Modify"] },
+                    { "type": "string", "enum": ["Addr", "NoAddr"] }
+                  ],
+                  "minItems": 1,
+                  "maxItems": 3
+                },
+                {
+                  "type": "array",
+                  "items": [
+                    { "$ref": "#/$defs/concepts/$defs/typeAppliedValueDomain" },
+                    { "type": "string", "enum": ["Addr", "NoAddr"] },
+                    { "type": "string", "enum": ["Get", "Modify"] }
+                  ],
+                  "minItems": 1,
+                  "maxItems": 3
+                }
+              ]
             }
           ]
         },

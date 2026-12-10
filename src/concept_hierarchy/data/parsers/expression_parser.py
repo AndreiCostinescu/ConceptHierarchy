@@ -1000,11 +1000,7 @@ def parse_expression(
             part=PathPart.VALUE,
         )
     if isinstance(expr_provenance, ValueDomainArgumentProvenance):
-        expr_provenance = (
-            FunctionArgumentProvenance.ADDR
-            if expr_provenance == ValueDomainArgumentProvenance.ADDR
-            else FunctionArgumentProvenance.ANY
-        )
+        expr_provenance = FunctionArgumentProvenance(expr_provenance.value)
     if isinstance(expr_access, FunctionResultAccessor):
         expr_access = (
             FunctionArgumentAccessor.GET if expr_access == FunctionResultAccessor.GET else FunctionArgumentAccessor.MOD
@@ -1848,6 +1844,9 @@ def _ground_unsupplied_argument_defaults_in_instantiated_context(
         for argument, declared_source in to_ground.items():
             argument_type = argument_types[argument]
             arg_location_id = location_id + [argument]
+            _, argument_access, argument_provenance = validator.get_function_argument_interface(
+                f_type.clean_name, argument
+            )
             assert isinstance(argument_type, TYPE_VALUE_IS_INSTANCE_CHECK)
             # Published before the parse, not after, so that a default which reaches itself finds the
             # in-progress entry instead of recursing. (An exception escaping the parse leaves the marker
@@ -1856,12 +1855,8 @@ def _ground_unsupplied_argument_defaults_in_instantiated_context(
             grounded = parse_expression(
                 declared_source,
                 argument_type,
-                # ANY/GET, matching how the default was parsed where it was declared. Whether a default
-                # may satisfy an ADDR or MOD argument is a question about defaults, not about
-                # substitution, and answering it differently here would reject hierarchies for a reason
-                # this pass did not set out to find.
-                FunctionArgumentProvenance.ANY,
-                FunctionArgumentAccessor.GET,
+                argument_provenance,
+                argument_access,
                 # The default's text lives in the Function, so the Function's mapping -- *replacing* the
                 # call site's, not merged with it -- is what grounds it. The context passed alongside is
                 # the Function's for the same reason, though while `key_type` is ground nothing can tell

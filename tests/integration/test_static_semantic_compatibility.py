@@ -256,3 +256,73 @@ class TestEveryViolationIsReported:
     def test_a_constructed_strict_subtype_at_an_addr_modify_site(self):
         text = violation({**POINT, **taking("ValueDomain", "Addr", "Modify"), **site(NARROW)})
         assert "Provenance violation" in text
+
+
+# ==================================================================================================
+# NoAddr demands a fresh value
+# ==================================================================================================
+
+
+class TestNoAddrProvenanceDemandsAValue:
+    @pytest.mark.parametrize(
+        ("argument_type", "value"),
+        [("Point", INST), ("ValueDomain", NARROW), ("Integer", 1), ("Integer", {"Src": {}})],
+    )
+    def test_a_value_is_accepted(self, argument_type, value):
+        concepts = {**POINT, **taking(argument_type, "NoAddr", "Get"), **returning("Integer"), **site(value)}
+        assert accepts(concepts)
+
+    def test_an_addr_evaluation_is_rejected(self):
+        concepts = {
+            **taking("Integer", "NoAddr", "Get"),
+            **returning(["Integer", "Addr"]),
+            **site({"Src": {}}),
+        }
+        assert "Provenance violation" in violation(concepts)
+
+    def test_a_variable_is_rejected(self):
+        caller = returning("Integer", name="Caller")
+        interface = caller["Caller"]["data"]["interface"]
+        interface.update(y="Integer", x="Integer", _defaultArgumentValues={"x": {"F": {"p": "y"}}})
+        assert "Provenance violation" in violation({**taking("Integer", "NoAddr", "Get"), **caller})
+
+
+class TestArgumentDefinitionForms:
+    @pytest.mark.parametrize(
+        "definition",
+        [["Integer", "Addr"], ["Integer", "Modify"], ["Integer", "Modify", "Addr"], ["Integer", "Addr", "Modify"]],
+    )
+    def test_access_and_provenance_come_in_either_order(self, definition):
+        assert accepts(returning(definition))
+
+    @pytest.mark.parametrize(
+        "definition",
+        [["Integer", "Any"], ["Integer", "ResetAddr"], ["Integer", "GetModify"], ["Integer", "Addr", "NoAddr"]],
+    )
+    def test_invalid_results(self, definition):
+        assert not accepts(returning(definition))
+
+    @pytest.mark.parametrize(("provenance", "access"), [("NoAddr", "Modify"), ("NoAddr", "GetModify"), ("Get", "Get")])
+    def test_invalid_arguments(self, provenance, access):
+        assert not accepts(taking("Integer", provenance, access))
+
+
+class TestDefaultValuesObeyTheProvenance:
+    @pytest.mark.parametrize(("provenance", "default"), [("Addr", 1), ("ResetAddr", 1), ("NoAddr", "q")])
+    def test_a_violating_default_is_rejected(self, provenance, default):
+        concepts = taking("Integer", provenance, "Get")
+        concepts["F"]["data"]["interface"].update(q="Integer", _defaultArgumentValues={"p": default})
+        assert "Provenance violation" in violation(concepts)
+
+    @pytest.mark.parametrize(("provenance", "default"), [("Addr", "q"), ("NoAddr", 1), ("Any", 1)])
+    def test_a_matching_default_is_accepted(self, provenance, default):
+        concepts = taking("Integer", provenance, "Get")
+        concepts["F"]["data"]["interface"].update(q="Integer", _defaultArgumentValues={"p": default})
+        assert accepts(concepts)
+
+
+@pytest.mark.parametrize("access", ["Modify", "GetModify"])
+def test_a_default_must_be_writable_for_a_modified_argument(access):
+    concepts = {**taking("Integer", "Any", access), **returning(["Integer", "Addr", "Get"])}
+    concepts["F"]["data"]["interface"]["_defaultArgumentValues"] = {"p": {"Src": {}}}
+    assert "Access violation" in violation(concepts)
