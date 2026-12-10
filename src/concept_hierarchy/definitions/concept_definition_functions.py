@@ -32,6 +32,8 @@ class FunctionDefinition(HiddenImplementationDefinition):
     function_variations: str = "variations"
     function_add_new_variables_in_existing_scope: str = "addNewVariablesInExistingScope"
     function_sub_scopes: str = "subScopes"
+    function_output_confidence: str = "outputConfidence"
+    output_confidence_schemes: list[str] = ["product", "implementation"]
     function_result: str = "res"
     function_default_argument_values: str = "_defaultArgumentValues"
     implementation_related_keys: set[str] = HiddenImplementationDefinition.implementation_related_keys | {
@@ -41,6 +43,7 @@ class FunctionDefinition(HiddenImplementationDefinition):
         function_variations,
         function_add_new_variables_in_existing_scope,
         function_sub_scopes,
+        function_output_confidence,
     }
     evaluation_interface_keywords: set[str] = {function_result, function_default_argument_values}
     argument_provenance_types: list[str] = ["Any", "Addr", "ResetAddr", "NoAddr"]
@@ -52,6 +55,7 @@ class FunctionDefinition(HiddenImplementationDefinition):
     def __init__(self, name: str, definition_data: object, definition_location_id: LocationId):
         super().__init__(name, definition_data, definition_location_id)
 
+        self.output_confidence: str | dict[str, str] | None = None
         self.interface: dict = {}
         """The evaluation interface of the function. Data must be inherited!"""
         self.procedure: dict | None = None
@@ -100,6 +104,7 @@ class FunctionDefinition(HiddenImplementationDefinition):
         domain_concept.variations = None
         domain_concept.add_new_variables_in_existing_scope = {}
         domain_concept.sub_scopes = {}
+        domain_concept.output_confidence = None
 
         domain_concept.all_evaluation_arguments = {}
         domain_concept.result_defined_in = UNINITIALIZED
@@ -355,6 +360,7 @@ class FunctionDefinition(HiddenImplementationDefinition):
 
     def concept_data_check(self):
         super().concept_data_check()
+        self.check_output_confidence()
 
         if len(self.parents) != 1:
             raise CHSemanticError(

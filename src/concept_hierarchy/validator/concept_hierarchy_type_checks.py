@@ -437,6 +437,35 @@ def check_types_in_value_domain_definition(
     context.reset_template_context()
 
 
+def _set_output_confidence(c: FunctionDefinition, datum: FunctionData, context: ConceptHierarchyContext):
+    definition = c.output_confidence
+    if definition is None:  # inherited
+        definition = next(
+            (context.model.functions[p].output_confidence_definition for p in c.parents if p in context.ch.functions),
+            None,
+        )
+    datum.output_confidence_definition = definition
+    outputs = ["res"] if datum.evaluation_result_access_type is not None else []
+    outputs += [
+        name
+        for name, access in datum.evaluation_argument_access_type.items()
+        if access != FunctionArgumentAccessor.GET
+        or datum.evaluation_argument_provenance_type[name] == FunctionArgumentProvenance.RESET_ADDR
+    ]
+    if isinstance(definition, dict):
+        extra = sorted(set(definition) - set(outputs))
+        if extra:
+            raise CHSemanticError(
+                f'"{FunctionDefinition.function_output_confidence}" of {c.name} names {extra}, which are not among its '
+                f"outputs {outputs}",
+                location_id=c.location_of(FunctionDefinition.function_output_confidence),
+                part=PathPart.VALUE,
+            )
+    else:
+        definition = {output: definition or "product" for output in outputs}
+    datum.output_confidence = frozendict({output: definition.get(output, "product") for output in outputs})
+
+
 def check_types_in_function_definition(c: FunctionDefinition, datum: FunctionData, context: ConceptHierarchyContext):
     """
     Check Function evaluation arguments, result type if defined, addVariablesToScope, and scopeVariables
@@ -526,6 +555,7 @@ def check_types_in_function_definition(c: FunctionDefinition, datum: FunctionDat
         datum.evaluation_result_type = None if c.result_defined_in is None else UNINITIALIZED
         datum.evaluation_result_access_type = None
         datum.evaluation_result_provenance_type = None
+    _set_output_confidence(c, datum, context)
 
     sub_scope_data: dict[str, dict[str, tuple[TypeValue, bool]]] = {}
     for f_arg, new_var_data in c.sub_scopes.items():

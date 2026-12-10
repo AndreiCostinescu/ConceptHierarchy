@@ -126,6 +126,12 @@ This value is used to determine the type of an expression when an expected expre
 - **Source:** `validator/checker.py` — `check_after_parsing_concepts`
 - **Location:** `["concepts", <concept>, "data", "defaultSerialization"]`
 
+### 2.7.1 Each standard serialization has at most one ValueDomain
+`associateWithStandardSerialization` (`timestamp`, `duration` or `number`) is only for non-template `ValueDomain`s that are not Functions.
+
+- **Source:** `validator/checker.py` — `check_after_parsing_concepts`; `definitions/concept_definition_value_domain.py`
+- **Location:** `["concepts", <concept>, "data", "associateWithStandardSerialization"]`
+
 ### 2.8 Parents of a Function must be Functions
 A `Function` (other than a direct child of `ValueDomain`) may only have `Function` concepts as parents.
 
@@ -432,6 +438,11 @@ A variable whose name depends on the runtime value of argument `X` cannot be pla
 - **Location:** `["concepts", <function>, "data", "subScopes", <arg>, <new_var_name>]` (key)
 
 ---
+
+### 7.11 `outputConfidence` names outputs of the Function
+The schemes are `product` (default) and `implementation`, for all outputs or per output. The outputs are `res`, the `Modify`/`GetModify` arguments and the `ResetAddr` arguments. Sub-Functions inherit the definition.
+
+- **Source:** `validator/concept_hierarchy_type_checks.py` — `_set_output_confidence`
 
 ### 7.12 Argument accessor and provenance
 After the type, an argument may name one accessor (`Get`, `Modify`, `GetModify`) and one provenance (`Any`, `Addr`, `ResetAddr`, `NoAddr`), in either order; a result only `Get`/`Modify` and `Addr`/`NoAddr` (default). A `NoAddr` argument is `Get`. Default values must satisfy both. `CustomFunction` interfaces follow the same rules.

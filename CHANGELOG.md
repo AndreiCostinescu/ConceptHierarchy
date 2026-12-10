@@ -9,6 +9,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ### Added
 - `NoAddr` provenance.
 - `$schema` and `description` root keys.
+- `associateWithStandardSerialization` and `outputConfidence` keywords.
 
 ### Changed
 - A Function argument's access and provenance may be written in either order.

@@ -32,10 +32,13 @@ class ValueDomainDefinition(HiddenImplementationDefinition):
     value_domain_name: str = "ValueDomain"
     value_domain_instantiation: str = "instantiation"
     value_domain_default_serialization: str = "defaultSerialization"
+    value_domain_standard_serialization: str = "associateWithStandardSerialization"
     implementation_related_keys: set[str] = HiddenImplementationDefinition.implementation_related_keys | {
         value_domain_instantiation,
         value_domain_default_serialization,
+        value_domain_standard_serialization,
     }
+    allowed_standard_serializations: set[str] = {"timestamp", "duration", "number"}
     allowed_default_serializations: set[str] = {"null", "boolean", "integer", "number", "string"}
     argument_provenance_types = {"Any", "Addr", "NoAddr"}
 
@@ -43,6 +46,7 @@ class ValueDomainDefinition(HiddenImplementationDefinition):
         super().__init__(name, definition_data, definition_location_id)
 
         self.default_serialization: str | None = None
+        self.standard_serialization: str | None = None
         # if the ValueDomain has no template arguments, the list entry's tuple's first element will be empty: ()
         self.instantiation: TemplateDependentInstantiationDefinition | None = None
         self.was_template_dependent_instantiation_defined: bool = False
@@ -51,6 +55,7 @@ class ValueDomainDefinition(HiddenImplementationDefinition):
     def from_node(cls, concept_definition: ConceptDefinition):
         domain_concept = super().from_node(concept_definition)
         domain_concept.default_serialization = None
+        domain_concept.standard_serialization = None
         domain_concept.instantiation = None
         domain_concept.was_template_dependent_instantiation_defined = False
         return domain_concept
@@ -112,6 +117,25 @@ class ValueDomainDefinition(HiddenImplementationDefinition):
                     ),
                     part=PathPart.KEY,
                 )
+
+    def check_standard_serialization(self):
+        key = ValueDomainDefinition.value_domain_standard_serialization
+        self.standard_serialization = self.data.get(key)
+        if self.standard_serialization is None:
+            return
+        if self.template_argument_order:
+            raise CHSemanticError(
+                f'The template {self.definition_type()} {self.name} can not define "{key}"',
+                location_id=self.location_id(key),
+                part=PathPart.KEY,
+            )
+        if self.standard_serialization not in sorted(self.allowed_standard_serializations):
+            raise CHSyntaxError(
+                f'"{key}" of {self.name} must be one of {sorted(self.allowed_standard_serializations)}, not '
+                f"{self.standard_serialization!r}",
+                location_id=self.location_id(key),
+                part=PathPart.VALUE,
+            )
 
     def check_instantiation(self):
         # check "instantiation"
@@ -260,6 +284,7 @@ class ValueDomainDefinition(HiddenImplementationDefinition):
         #    REQUIRES: type parsing
         #    EXPRESSION CHECK
         self.check_default_serialization()
+        self.check_standard_serialization()
         # missing checks:
         #  - defaultSerialization value specifications are unique across all concepts!
         #    REQUIRES: all concept data initialized

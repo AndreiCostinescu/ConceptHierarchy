@@ -184,6 +184,7 @@ ValueDomainConceptData
 ValueDomainDataEntry
         ::= ValueDomainImplementation
           | ValueDomainDefaultSerialization
+          | ValueDomainStandardSerialization
           | ValueDomainInstantiation
           | ValueDomainInterface
           | TemplateArgumentDefinitionBlock
@@ -192,6 +193,8 @@ ValueDomainImplementation
 ValueDomainDefaultSerialization
         ::= ws '"defaultSerialization"' ws ':' ws
             ('null' | '"null"' | '"boolean"' | '"integer"' | '"number"' | '"string"') ws
+ValueDomainStandardSerialization
+        ::= ws '"associateWithStandardSerialization"' ws ':' ws ('"timestamp"' | '"duration"' | '"number"') ws
 ValueDomainInstantiation
         ::= ws '"instantiation"' ws ':' InstantiationDefinition
 InstantiationDefinition
@@ -251,6 +254,7 @@ FunctionDataEntry
           | FunctionVariations
           | FunctionUpdateVariableScope
           | FunctionNewVariableScope
+          | FunctionOutputConfidence
 FunctionInterface
         ::= ws '"interface"' ws ':' ws '{'
                 (ws | (FunctionEvaluationInterfaceArgumentDefinition
@@ -301,6 +305,14 @@ FunctionNewVariableScopeForArgument
                 (ws | (FunctionNewVariableScopeForArgumentNewVariableDefinition
                            (',' FunctionNewVariableScopeForArgumentNewVariableDefinition)*))
             '}' ws
+
+FunctionOutputConfidence
+        ::= ws '"outputConfidence"' ws ':' (OutputConfidenceScheme |
+            (ws '{' (ws | (OutputName ':' OutputConfidenceScheme (',' OutputName ':' OutputConfidenceScheme)*)) '}' ws))
+OutputName
+        ::= ArgumentReference | (ws '"res"' ws)
+OutputConfidenceScheme
+        ::= ws ('"product"' | '"implementation"') ws
 
 //// Syntax for Global Variables
 ConceptHierarchyGlobalVariables

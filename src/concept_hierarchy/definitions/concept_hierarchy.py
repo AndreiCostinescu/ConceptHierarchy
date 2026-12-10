@@ -200,6 +200,7 @@ class ConceptHierarchyDefinition:
         self.all_domain_concept_functions: dict[str, str] = {}  # func_name -> defining concept
 
         self.default_serializations: dict[str, str] = {}
+        self.standard_serializations: dict[str, str] = {}  # standard serialization -> ValueDomain
 
         self.external_concept_data_resolver = None
 

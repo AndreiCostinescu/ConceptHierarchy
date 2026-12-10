@@ -149,6 +149,7 @@
                 "implementation": { "$ref": "#/$defs/concepts/$defs/implementationPath" },
                 "templateContext": { "$ref": "#/$defs/concepts/$defs/templateContext" },
                 "defaultSerialization": { "$ref": "#/$defs/concepts/$defs/defaultSerialization" },
+                "associateWithStandardSerialization": { "type": "string", "enum": ["timestamp", "duration", "number"] },
                 "instantiation": {
                   "oneOf": [
                     {
@@ -207,7 +208,8 @@
                   ]
                 },
                 "addNewVariablesInExistingScope": { "$ref": "#/$defs/concepts/$defs/functionUpdateScope" },
-                "subScopes": { "$ref": "#/$defs/concepts/$defs/functionSubScopes" }
+                "subScopes": { "$ref": "#/$defs/concepts/$defs/functionSubScopes" },
+                "outputConfidence": { "$ref": "#/$defs/concepts/$defs/functionOutputConfidence" }
               },
               "additionalProperties": false
             }
@@ -224,6 +226,7 @@
             "implementation": { "$ref": "#/$defs/concepts/$defs/implementationPath" },
             "templateContext": { "$ref": "#/$defs/concepts/$defs/templateContext" },
             "defaultSerialization": { "$ref": "#/$defs/concepts/$defs/defaultSerialization" },
+            "associateWithStandardSerialization": { "type": "string", "enum": ["timestamp", "duration", "number"] },
             "instantiation": {
               "oneOf": [
                 {
@@ -274,7 +277,8 @@
               ]
             },
             "addNewVariablesInExistingScope": { "$ref": "#/$defs/concepts/$defs/functionUpdateScope" },
-            "subScopes": { "$ref": "#/$defs/concepts/$defs/functionSubScopes" }
+            "subScopes": { "$ref": "#/$defs/concepts/$defs/functionSubScopes" },
+            "outputConfidence": { "$ref": "#/$defs/concepts/$defs/functionOutputConfidence" }
           },
           "additionalProperties": false
         },
@@ -327,6 +331,14 @@
         "abstractFlag": {
           "type": "boolean",
           "description": "Whether this ValueDomain/Function is abstract"
+        },
+
+        "functionOutputConfidence": {
+          "description": "Confidence scheme of all outputs (res, modified and ResetAddr arguments), or per output",
+          "oneOf": [
+            { "type": "string", "enum": ["product", "implementation"] },
+            { "type": "object", "additionalProperties": { "type": "string", "enum": ["product", "implementation"] } }
+          ]
         },
 
         "defaultSerialization": {

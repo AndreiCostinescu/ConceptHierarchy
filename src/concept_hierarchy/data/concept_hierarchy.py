@@ -182,6 +182,9 @@ class FunctionData(ValueDomainData):
     evaluation_result_type: TypeValue | None
     evaluation_result_access_type: FunctionResultAccessor | None
     evaluation_result_provenance_type: ValueDomainArgumentProvenance | None
+    output_confidence: frozendict[str, str]
+    """The confidence scheme of each output: ``res``, the modified and the ``ResetAddr`` arguments."""
+    output_confidence_definition: str | dict[str, str] | None
 
     default_argument_dependencies: frozendict[str, frozenset[str]]
     """

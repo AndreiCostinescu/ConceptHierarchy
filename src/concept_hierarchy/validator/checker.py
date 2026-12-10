@@ -716,6 +716,7 @@ class ConceptHierarchyChecker:
         # check domain_concept, value_domain, and function data!
         self.ch.all_domain_concept_properties = {}  # reset from previous checks
         self.ch.all_domain_concept_functions = {}  # reset from previous checks
+        self.ch.standard_serializations = {}
         failed_concepts: set[str] = set()
         for c_name in self.ch.concept_topo_sort:  # parents first: their data is needed to check their children
             c = self.ch.concepts[c_name]
@@ -857,6 +858,14 @@ class ConceptHierarchyChecker:
                             location_id=c.location_of(ValueDomainDefinition.value_domain_default_serialization),
                         )
                     self.ch.default_serializations[c.default_serialization] = c_name
+                    if c.standard_serialization is not None:
+                        other = self.ch.standard_serializations.setdefault(c.standard_serialization, c_name)
+                        if other != c_name:
+                            raise CHSemanticError(
+                                f"{c_name} and {other} are both associated with the standard serialization "
+                                f"{c.standard_serialization!r}!",
+                                location_id=c.location_of(ValueDomainDefinition.value_domain_standard_serialization),
+                            )
                 if isinstance(c, FunctionDefinition):
                     assert self.ch.is_function(c_name)
                     self.ch.functions.add(c_name)
