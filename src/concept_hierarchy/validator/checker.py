@@ -258,7 +258,7 @@ class ConceptHierarchyChecker:
         """
         if any(
             x in concept_hierarchy
-            for x in [ConceptHierarchyDefinition.model_name, ConceptHierarchyDefinition.model_name]
+            for x in [ConceptHierarchyDefinition.model_name, ConceptHierarchyDefinition.model_metadata]
         ):
             if external_from_concepts:
                 raise CHSyntaxError(
