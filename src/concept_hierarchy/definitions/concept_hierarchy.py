@@ -34,7 +34,13 @@ class ConceptHierarchyDefinition:
     model_concepts: str = "concepts"
     model_instances: str = "instances"
     model_external: str = "external"
-    model_concepts_external: str = "external"
+    """Root level: the packages this hierarchy imports."""
+    model_concepts_external: str = "external:"
+    """Inside ``concepts``: the files of further concept definitions (the colon keeps it apart from a concept name)."""
+    model_instances_external: str = "external:"
+    """Inside ``instances``: the files of further instance definitions (the colon keeps it apart from a variable)."""
+    model_root_directory: str = "rootDirectory"
+    """``metadata`` key: the directory (relative to the file) in which the files it names are also looked up."""
     model_schema: str = "$schema"
     model_description: str = "description"
     model_root_only_keywords: set[str] = {model_name, model_metadata, model_concepts, model_instances}
@@ -129,7 +135,9 @@ class ConceptHierarchyDefinition:
         else:
             path_to_root_dir = os.path.dirname(concept_hierarchy_file)
 
-        return ConceptHierarchyDefinition(concept_hierarchy_file, path_to_root_dir)
+        ch = ConceptHierarchyDefinition(concept_hierarchy_file, path_to_root_dir)
+        ch.package_search_paths = list(parse_options.get("package_search_paths", []))
+        return ch
 
     @staticmethod
     def create_from_data(data):
@@ -141,6 +149,10 @@ class ConceptHierarchyDefinition:
         self.file: str = file
         self.path_to_root_dir: str = path_to_root_dir
         self.definition_data = None
+        self.package_search_paths: list[str] = []
+        """The directories (besides the root directory) searched for a package named in a root-level ``external``."""
+        self.filtered_packages: dict[str, tuple[int, int]] = {}
+        """Selectively imported package -> the number of its concepts and instances before the closure kept some."""
 
         self.root_concept_name: str = ConceptHierarchyDefinition.default_root_concept_name
 

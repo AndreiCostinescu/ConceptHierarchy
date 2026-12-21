@@ -143,7 +143,9 @@ class TestUnknownValue:
 class TestDeclaredGlobalsAcrossFiles:
     def check_files(self, tmp_path, root_instances: dict, *external_instances: dict):
         for index, instances in enumerate(external_instances):
-            (tmp_path / f"{index}.json").write_text(json.dumps({"concepts": {}, "instances": instances}))
+            (tmp_path / f"{index}.json").write_text(
+                json.dumps({"name": f"Package{index}", "concepts": {}, "instances": instances})
+            )
         root = build_hierarchy({}, instances=root_instances)
         root["external"] = [f"{index}.json" for index in range(len(external_instances))]
         (tmp_path / "root.json").write_text(json.dumps(root))

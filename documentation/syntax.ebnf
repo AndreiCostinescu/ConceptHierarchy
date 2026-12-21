@@ -9,12 +9,25 @@ ConceptHierarchy
 ConceptHierarchyTopItem
         ::= (ws '"name"' ws ':' ws string ws)
           | (ws '"metadata"' ws ':' ws '{' ConceptHierarchyMetaData (',' ConceptHierarchyMetaData)* '}' ws
-          | (ws '"concepts"' ws ':' ConceptHierarchyConcepts)
+          | (ws '"concepts"' ws ':' (ConceptHierarchyConcepts | PathToExternalFile))
           | (ws ('"$schema"' | '"description"') ws ':' Json)
-          | (ws '"instances"' ws ':' ConceptHierarchyGlobalVariables)
+          | (ws '"instances"' ws ':' (ConceptHierarchyGlobalVariables | PathToExternalFile))
+          | (ws '"external"' ws ':' ws '[' (ws | (PackageEntry (',' PackageEntry)*)) ']' ws)
+// A package is a root file with a "name": a path to it, or its name (found in the package search paths).
+// An object entry is only allowed in the root file of the Concept Hierarchy: "exclude" lists the names that the
+//   hierarchy defines itself; "import" keeps only those names and the names their definitions mention.
+PackageEntry
+        ::= PathToExternalFile
+          | (ws '{' ws '"file"' ws ':' PathToExternalFile
+                (',' ws '"exclude"' ws ':' ws '{' ExcludedNames (',' ExcludedNames)* '}' ws
+                 | ',' ws '"import"' ws ':' ws '[' (ws | (ws string ws (',' ws string ws)*)) ']' ws)?
+             '}' ws)
+ExcludedNames
+        ::= ws ('"concepts"' | '"instances"') ws ':' ws '[' (ws | (ws string ws (',' ws string ws)*)) ']' ws
 ConceptHierarchyMetaData
         ::= (ws '"author"' ws ':' ws string ws)
           | (ws '"version"' ws ':' ws 'v' natural '.' natural ('.' natural)? ws
+          | (ws '"rootDirectory"' ws ':' ws string ws)  // where the files named in this file are also looked up
           | Member
 
 //// Syntax for Concepts
@@ -22,8 +35,9 @@ ConceptHierarchyConcepts
         ::= ws '{' ConceptDefinitionEntry (',' ConceptDefinitionEntry)* '}' ws
 ConceptDefinitionEntry
         ::= ConceptDefinition | ExternalFileEnumeration
+// Files that are plain objects of concept definitions (the colon keeps the key apart from a concept name)
 ExternalFileEnumeration
-        ::= ws '"external"' ws ':' ws '[' (ws | (PathToExternalFile (',' PathToExternalFile)*)) ']'
+        ::= ws '"external:"' ws ':' ws '[' (ws | (PathToExternalFile (',' PathToExternalFile)*)) ']'
 ConceptDefinition
         ::= ConceptReference ':' ConceptContentDefinition
 ConceptContentDefinition
@@ -318,7 +332,10 @@ OutputConfidenceScheme
 ConceptHierarchyGlobalVariables
         ::= ws '{' (ws | (GlobalVariableDefinitionEntry (',' GlobalVariableDefinitionEntry)*)) '}' ws
 GlobalVariableDefinitionEntry
-        ::= VariableNameReference ':' ArgumentValue
+        ::= (VariableNameReference ':' ArgumentValue) | GlobalVariableExternalFileEnumeration
+// Files that are plain objects of instance definitions (the colon keeps the key apart from a global variable)
+GlobalVariableExternalFileEnumeration
+        ::= ws '"external:"' ws ':' ws '[' (ws | (PathToExternalFile (',' PathToExternalFile)*)) ']'
 
 //// Function Interface Definition Syntax
 FunctionEvaluationInterfaceArgumentDefinition

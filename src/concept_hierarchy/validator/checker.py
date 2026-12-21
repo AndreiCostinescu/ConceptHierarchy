@@ -17,6 +17,7 @@ checker.py — Syntax- and semantic-level validation of a JSON-converted-to-pyth
 """
 
 import os
+import re
 from pathlib import Path
 from typing import Callable
 
@@ -49,6 +50,7 @@ from concept_hierarchy.errors import CHSemanticError, CHSyntaxError, ConceptHier
 from concept_hierarchy.utils import (
     find_external_data_file,
     join_path,
+    names_mentioned_in,
     read_external_data_content,
     read_json_file,
     sanitize_relative_path,
@@ -77,6 +79,21 @@ from concept_hierarchy.validator.value_domain_template_constraint_checks import 
 
 class ConceptHierarchyChecker:
     @staticmethod
+    def resolve_file(file: str, including_dir: str | None, fallback_dir: str | None) -> str:
+        """A relative path is taken relative to ``including_dir`` (the directory of the file naming it), or, if no
+        file is there, relative to ``fallback_dir`` (the root directory of the package of that file)."""
+        if os.path.isabs(file):
+            return file
+        if including_dir is None:
+            including_dir = str(Path.cwd().absolute())
+        candidate = sanitize_relative_path(join_path(including_dir, file))
+        if not os.path.isfile(candidate) and fallback_dir is not None:
+            fallback = sanitize_relative_path(join_path(fallback_dir, file))
+            if os.path.isfile(fallback):
+                candidate = fallback
+        return candidate
+
+    @staticmethod
     def read_concept_hierarchy(
         file: str,
         path_to_root_dir: str | None,
@@ -86,15 +103,7 @@ class ConceptHierarchyChecker:
     ) -> tuple[object, str, str]:
         """Reads ``file``; a relative path is taken relative to ``path_to_root_dir`` (the directory of the file naming
         it), or, if no file is there, relative to ``fallback_dir`` (the root directory of the hierarchy)."""
-        if not os.path.isabs(file):
-            if path_to_root_dir is None:
-                path_to_root_dir = str(Path.cwd().absolute())
-            candidate = sanitize_relative_path(join_path(path_to_root_dir, file))
-            if not os.path.isfile(candidate) and fallback_dir is not None:
-                fallback = sanitize_relative_path(join_path(fallback_dir, file))
-                if os.path.isfile(fallback):
-                    candidate = fallback
-            file = candidate
+        file = ConceptHierarchyChecker.resolve_file(file, path_to_root_dir, fallback_dir)
         if file in visited_files:
             raise CHSemanticError(
                 f"Found an infinite loop in file traversal when reading the Concept Hierarchy!\n"
@@ -188,13 +197,13 @@ class ConceptHierarchyChecker:
             raise
         return [name for name in ordered_names if name in alias_dependencies]
 
-    def _data_chain_resolver(self, source_dir: str | None) -> Callable[[str, str], object]:
+    def _data_chain_resolver(self, source_dir: str | None, root_dir: str | None) -> Callable[[str, str], object]:
         """A data resolver whose every lookup is relative to the file read by the previous one
         (first: the defining file)."""
         current_dir = [source_dir]
 
         def resolve(concept_name: str, external_file: str) -> object:
-            file_path = find_external_data_file(concept_name, external_file, current_dir[0], self.ch.path_to_root_dir)
+            file_path = find_external_data_file(concept_name, external_file, current_dir[0], root_dir)
             current_dir[0] = os.path.dirname(os.path.abspath(file_path))
             return read_json_file(file_path)
 
@@ -208,6 +217,7 @@ class ConceptHierarchyChecker:
         self.model = ConceptHierarchy(concept_hierarchy_data)
         self._uses_default_data_resolver = external_data_resolver is None
         self._concept_source_dirs: dict[str, str | None] = {}
+        self._concept_root_dirs: dict[str, str | None] = {}
         if external_data_resolver is None:
             self.ch.external_concept_data_resolver = lambda x, y: read_external_data_content(
                 x, y, None, self.ch.path_to_root_dir
@@ -228,272 +238,580 @@ class ConceptHierarchyChecker:
     def ch(self) -> ConceptHierarchyDefinition:
         return self.model.ch
 
-    def merge_concept_hierarchy_structure_across_files(
+    # ------------------------------------------------------------------------------------------------------------
+    # Loading the files of a Concept Hierarchy. Three kinds of inclusion, each with its own key:
+    #   root level   "external"    packages (root files with a name), imported once
+    #   "concepts"   "external:"   files that are plain objects of concept definitions
+    #   "instances"  "external:"   files that are plain objects of instance definitions
+    # ("concepts" and "instances" may also be the path of such a file.) Every name is defined once; the colon of
+    # "external:" can not be part of a name, so it never clashes with a concept or a variable.
+    # ------------------------------------------------------------------------------------------------------------
+
+    def _reset_loading_state(self) -> None:
+        self._concept_source_dirs = {}
+        self._concept_root_dirs: dict[str, str | None] = {}
+        self._concept_packages: dict[str, str] = {}
+        self._instance_packages: dict[str, str] = {}
+        self._package_files: dict[str, str] = {}
+        """Absolute root file of each imported package -> its name."""
+        self._package_imports: dict[str, set[str]] = {}
+        """Package -> the packages its root-level ``external`` names."""
+        self._importing: list[str] = []
+        self._root_name = self.ch.name
+        self._exclusions: dict[str, dict[str, set[str]]] = {}
+        self._skipped: dict[str, dict[str, set[str]]] = {}
+        self._selective_imports: dict[str, list[str]] = {}
+        self._whole_packages: set[str] = set()
+        self._import_locations: dict[str, LocationId] = {}
+        self._scanned_files: dict[str, str] = {}
+        self._root_file_abs = os.path.abspath(self.ch.file) if self.ch.file else None
+
+    def _current_package(self) -> str:
+        return self._importing[-1] if self._importing else self._root_name
+
+    def _is_excluded(self, name: str, section: str) -> bool:
+        """Whether the hierarchy's root file excludes ``name`` of the package being imported."""
+        if not self._importing:
+            return False
+        excluded = self._exclusions.get(self._current_package())
+        if excluded is None or name not in excluded[section]:
+            return False
+        self._skipped.setdefault(self._current_package(), {"concepts": set(), "instances": set()})[section].add(name)
+        return True
+
+    def _read_included_file(
+        self, file: str, file_dir: str | None, root_dir: str | None, visited_files: set[str], location_id: LocationId
+    ) -> tuple[object, str, str]:
+        try:
+            return ConceptHierarchyChecker.read_concept_hierarchy(file, file_dir, visited_files, location_id, root_dir)
+        except FileNotFoundError:
+            raise CHSyntaxError(
+                f'The file "{file}" is not in the directory of the file naming it or in the root directory '
+                f"({root_dir!r}) of its package!",
+                location_id=location_id,
+                part=PathPart.VALUE,
+            ) from None
+
+    def _load_section(
         self,
-        concept_hierarchy: dict[str, object],
+        value: object,
+        section: str,
         location_id: LocationId,
         file_dir: str | None,
+        root_dir: str | None,
         visited_files: set[str],
-        external_from_concepts: bool,
-        concept_hierarchy_concept_only_shortform: bool,
-    ) -> tuple[dict, dict, dict[str, LocationId], dict[str, LocationId]]:
-        """
-
-        Parameters
-        ----------
-        concept_hierarchy
-        file_dir
-        visited_files
-        location_id
-        external_from_concepts: whether only concepts are allowed to be specified
-        concept_hierarchy_concept_only_shortform: whether the shorthand form of the file was used for this data
-        require_concepts_to_be_present: whether concepts must be present in this file
-
-        Returns
-        -------
-        the concept definitions present in `concept_hierarchy`: concept_name -> concept_def_data
-        the instance definitions present in `concept_hierarchy`: instance_name -> instance_def_data
-        a map of the defined concepts to their definition location: concept_name -> concept_def_location_id
-        a map of the defined instances to their definition location: instance_name -> instance_def_location_id
-        """
-        if any(
-            x in concept_hierarchy
-            for x in [ConceptHierarchyDefinition.model_name, ConceptHierarchyDefinition.model_metadata]
-        ):
-            if external_from_concepts:
-                raise CHSyntaxError(
-                    f"In external Concept Hierarchy concept files, the data must be either a JSON object of concepts "
-                    f"with optionally other external concept files!\n"
-                    f"Got top-level keys: {list(concept_hierarchy.keys())}",
-                    location_id=location_id,
-                    part=PathPart.VALUE,
-                )
-            else:
-                raise CHSyntaxError(
-                    f"In external Concept Hierarchy files, the data must be either a JSON object of concepts optionally"
-                    f" containing other external concept files, or a JSON object only containing "
-                    f'"{ConceptHierarchyDefinition.model_instances}", "{ConceptHierarchyDefinition.model_concepts}", or'
-                    f'" {ConceptHierarchyDefinition.model_external}" keys!\n'
-                    f"Got top-level keys: {list(concept_hierarchy.keys())}",
-                    location_id=location_id,
-                    part=PathPart.VALUE,
-                )
-        if ConceptHierarchyDefinition.model_instances in concept_hierarchy and external_from_concepts:
-            raise CHSyntaxError(
-                f"This external concept hierarchy was included as a concept-only file! "
-                f'"{ConceptHierarchyDefinition.model_instances}" is not allowed here!'
-            )
-
-        # -- concepts --------------------------------------------------------
-        concept_location_id: LocationId = location_id.copy()
-        if not concept_hierarchy_concept_only_shortform:
-            concept_location_id += [ConceptHierarchyDefinition.model_concepts]
-        concept_definition = concept_hierarchy.get(ConceptHierarchyDefinition.model_concepts, {})
-        # type checks for concept_definition data
-        if not isinstance(concept_definition, dict):
-            raise CHSyntaxError(
-                f'Concept Hierarchy "{ConceptHierarchyDefinition.model_concepts}" data must be a JSON object of concept'
-                f" definitions, not {concept_definition!r}.",
-                location_id=concept_location_id,
-                part=PathPart.VALUE,
-            )
-        concept_definition = {
-            k: v for k, v in concept_definition.items() if k != ConceptHierarchyDefinition.model_concepts_external
-        }  # exclude external from this dictionary
-        concept_locations = {concept_name: concept_location_id for concept_name in concept_definition}
-        for concept_name in concept_definition:
-            self._concept_source_dirs[concept_name] = file_dir
-
-        # -- external concepts -----------------------------------------------
-        external_concepts_content = concept_hierarchy.get(ConceptHierarchyDefinition.model_concepts, {}).get(
-            ConceptHierarchyDefinition.model_concepts_external, []
-        )
-        if not isinstance(external_concepts_content, list):
-            raise CHSyntaxError(
-                f"Concept Hierarchy {ConceptHierarchyDefinition.model_concepts_external} must be an array of string "
-                f"values (paths to external Concept Hierarchy concept definition files relative to the directory of "
-                f"this file)!\nGot {external_concepts_content}",
-                location_id=concept_location_id + [ConceptHierarchyDefinition.model_concepts_external],
-                part=PathPart.VALUE,
-            )
-        for external_concept_index, external_concepts_file in enumerate(external_concepts_content):
-            if not isinstance(external_concepts_file, str):
-                raise CHSyntaxError(
-                    f"Concept Hierarchy {ConceptHierarchyDefinition.model_concepts_external} must be an array of string"
-                    f" values (paths to external Concept Hierarchy concept definition files relative to the directory "
-                    f"of this file)!\nGot non string file path: {external_concepts_file}",
-                    location_id=concept_location_id
-                    + [ConceptHierarchyDefinition.model_concepts_external, external_concept_index],
-                    part=PathPart.VALUE,
-                )
-            external_location_id = concept_location_id + [
-                ConceptHierarchyDefinition.model_concepts_external,
-                external_concept_index,
-                "ext:" + external_concepts_file,
-            ]
+    ) -> tuple[dict, dict[str, LocationId]]:
+        """The definitions of "concepts" or "instances": an object, or the path of a file with that object."""
+        kind = "concept" if section == ConceptHierarchyDefinition.model_concepts else "instance"
+        if isinstance(value, str):
+            file_location_id = location_id + ["ext:" + value]
+            data, file, directory = self._read_included_file(value, file_dir, root_dir, visited_files, file_location_id)
+            self._check_section_file(data, section, value, file_location_id)
+            visited_files.add(file)
             try:
-                external_data_of_concepts, ext_file, ext_file_dir = ConceptHierarchyChecker.read_concept_hierarchy(
-                    external_concepts_file, file_dir, visited_files, external_location_id, self.ch.path_to_root_dir
-                )
-            except FileNotFoundError:
-                raise CHSemanticError(
-                    f'External concepts file "{external_concepts_file}" not found relative to the path of the root '
-                    f"concept hierarchy file!",
-                    location_id=external_location_id,
-                    part=PathPart.VALUE,
-                )
-            if not isinstance(external_data_of_concepts, dict):
-                raise CHSyntaxError(
-                    f"External Concept Hierarchy concept file at {external_concepts_file} is not a JSON object!\n"
-                    f"Got {external_data_of_concepts}",
-                    location_id=external_location_id,
-                    part=PathPart.VALUE,
-                )
-            visited_files.add(ext_file)
-            # a file holding only "external" lists further concept files here
-            is_shortform = set(external_data_of_concepts) == {ConceptHierarchyDefinition.model_external} or (
-                self.is_concepts_shorthand(external_data_of_concepts, external_location_id)
-            )
-            if is_shortform:
-                external_data_of_concepts = {ConceptHierarchyDefinition.model_concepts: external_data_of_concepts}
-            ext_concepts, ext_instances, ext_concept_locations, ext_instance_locations = (
-                self.merge_concept_hierarchy_structure_across_files(
-                    external_data_of_concepts, external_location_id, ext_file_dir, visited_files, True, is_shortform
-                )
-            )
-            visited_files.remove(ext_file)
-            assert not ext_instances
-            assert not ext_instance_locations
-            for ext_concept_name, ext_concept_data in ext_concepts.items():
-                if ext_concept_name in concept_definition:
-                    raise CHSemanticError(
-                        f"Found duplicate concept {ext_concept_name} defined at locations:\n"
-                        f"\t[{(concept_locations[ext_concept_name] + [ext_concept_name])!r}] and\n"
-                        f"\t[{(ext_concept_locations[ext_concept_name] + [ext_concept_name])!r}]!\n"
-                        f"Merging external files failed: duplicate concepts are not allowed!",
-                        location_id=external_location_id,
-                        part=PathPart.VALUE,
-                    )
-                concept_definition[ext_concept_name] = ext_concept_data
-            concept_locations.update(ext_concept_locations)
-
-        # -- instances (optional: default {}) --------------------------------
-        assert (
-            ConceptHierarchyDefinition.model_instances not in concept_hierarchy
-            or not concept_hierarchy_concept_only_shortform
-        )  # instances can only appear if this is not a shorthand form
-        instances_location_id: LocationId = location_id + [ConceptHierarchyDefinition.model_instances]
-        instance_definition = concept_hierarchy.get(ConceptHierarchyDefinition.model_instances, {})
-        if not isinstance(instance_definition, dict):
+                return self._load_section_object(data, section, file_location_id, directory, root_dir, visited_files)
+            finally:
+                visited_files.remove(file)
+        if not isinstance(value, dict):
             raise CHSyntaxError(
-                f'Concept Hierarchy "{ConceptHierarchyDefinition.model_instances}" data must be a JSON object of'
-                f" definitions of instances, i.e. global variables, not {instance_definition!r}.",
-                location_id=instances_location_id,
+                f'Concept Hierarchy "{section}" must be a JSON object of {kind} definitions or the path of a file '
+                f"containing it, not {value!r}.",
+                location_id=location_id,
                 part=PathPart.VALUE,
             )
-        instance_definition = dict(instance_definition)
-        instance_locations = {instance_name: instances_location_id for instance_name in instance_definition}
-        for name, value in instance_definition.items():
-            if not is_marked_expression(value, UNKNOWN_VALUE_MARKER):
+        return self._load_section_object(value, section, location_id, file_dir, root_dir, visited_files)
+
+    def _check_section_file(self, data: object, section: str, file: str, location_id: LocationId) -> None:
+        kind = "concept" if section == ConceptHierarchyDefinition.model_concepts else "instance"
+        if not isinstance(data, dict):
+            raise CHSyntaxError(
+                f'The file "{file}" must contain a JSON object of {kind} definitions, not {data!r}!',
+                location_id=location_id,
+                part=PathPart.VALUE,
+            )
+        if section == ConceptHierarchyDefinition.model_concepts and not self.is_concepts_shorthand(data, location_id):
+            raise CHSyntaxError(
+                f'The file "{file}" is a Concept Hierarchy definition (a package), not a plain object of concept '
+                f'definitions! A package is imported in the root-level "{ConceptHierarchyDefinition.model_external}" '
+                f"of a Concept Hierarchy file.",
+                location_id=location_id,
+                part=PathPart.VALUE,
+            )
+
+    def _load_section_object(
+        self,
+        value: dict,
+        section: str,
+        location_id: LocationId,
+        file_dir: str | None,
+        root_dir: str | None,
+        visited_files: set[str],
+    ) -> tuple[dict, dict[str, LocationId]]:
+        """The definitions of an object of "concepts" or "instances" and, recursively, of its "external:" files."""
+        external_key = (
+            ConceptHierarchyDefinition.model_concepts_external
+            if section == ConceptHierarchyDefinition.model_concepts
+            else ConceptHierarchyDefinition.model_instances_external
+        )
+        if section == ConceptHierarchyDefinition.model_concepts and isinstance(
+            value.get(ConceptHierarchyDefinition.model_external), list
+        ):
+            raise CHSyntaxError(
+                f'Files of concept definitions are listed under "{external_key}" (with the colon), not under '
+                f'"{ConceptHierarchyDefinition.model_external}", which imports packages at the root level!',
+                location_id=location_id + [ConceptHierarchyDefinition.model_external],
+                part=PathPart.KEY,
+            )
+        files = value.get(external_key, [])
+        if not isinstance(files, list) or any(not isinstance(file, str) for file in files):
+            raise CHSyntaxError(
+                f'"{external_key}" must be an array of file paths (relative to the directory of this file or to the '
+                f"root directory of its package)!\nGot {files!r}",
+                location_id=location_id + [external_key],
+                part=PathPart.VALUE,
+            )
+        definitions = {
+            name: definition
+            for name, definition in value.items()
+            if name != external_key and not self._is_excluded(name, section)
+        }
+        locations = {name: location_id for name in definitions}
+        self._register_definitions(definitions, section, location_id, file_dir, root_dir)
+        for index, file in enumerate(files):
+            file_location_id = location_id + [external_key, index, "ext:" + file]
+            data, file_path, directory = self._read_included_file(
+                file, file_dir, root_dir, visited_files, file_location_id
+            )
+            self._check_section_file(data, section, file, file_location_id)
+            visited_files.add(file_path)
+            try:
+                included, included_locations = self._load_section_object(
+                    data, section, file_location_id, directory, root_dir, visited_files
+                )
+            finally:
+                visited_files.remove(file_path)
+            self._merge_definitions(section, definitions, locations, included, included_locations, file_location_id)
+        return definitions, locations
+
+    def _register_definitions(
+        self, definitions: dict, section: str, location_id: LocationId, file_dir: str | None, root_dir: str | None
+    ) -> None:
+        """Records where (file, package) the definitions of one object were written, and the global declarations."""
+        package = self._current_package()
+        if section == ConceptHierarchyDefinition.model_concepts:
+            for name in definitions:
+                self._concept_source_dirs[name] = file_dir
+                self._concept_root_dirs[name] = root_dir
+                self._concept_packages[name] = package
+            return
+        for name, definition in definitions.items():
+            if not is_marked_expression(definition, UNKNOWN_VALUE_MARKER):
+                self._instance_packages[name] = package
                 continue
             if name in self.ch.global_declarations:
                 raise CHSemanticError(
                     f"The global {name!r} is declared twice, first at {self.ch.global_declarations[name][1]!r}",
-                    location_id=instances_location_id + [name],
+                    location_id=location_id + [name],
                     part=PathPart.KEY,
                 )
-            self.ch.global_declarations[name] = value, instances_location_id + [name]
+            self.ch.global_declarations[name] = definition, location_id + [name]
+            self._instance_packages.setdefault(name, package)
 
-        # -- external (optional) --------------------------------------------
-        external_content = concept_hierarchy.get(ConceptHierarchyDefinition.model_external, [])
-        if not isinstance(external_content, list):
+    @staticmethod
+    def _merge_definitions(
+        section: str,
+        target: dict,
+        target_locations: dict[str, LocationId],
+        included: dict,
+        included_locations: dict[str, LocationId],
+        location_id: LocationId,
+    ) -> None:
+        """Adds ``included`` to ``target``: a name may be defined once (a declared global is defined elsewhere)."""
+        is_concepts = section == ConceptHierarchyDefinition.model_concepts
+        for name, definition in included.items():
+            existing = target.get(name, MISSING)
+            if not is_concepts and existing is not MISSING:
+                if is_marked_expression(definition, UNKNOWN_VALUE_MARKER):
+                    continue  # the declaration of a global that is already defined
+                if is_marked_expression(existing, UNKNOWN_VALUE_MARKER):
+                    existing = MISSING  # the definition replaces the declaration
+            if existing is not MISSING:
+                kind = "concept" if is_concepts else "instance"
+                raise CHSemanticError(
+                    f"Found duplicate {kind} {name} defined at locations:\n"
+                    f"\t[{(target_locations[name] + [name])!r}] and\n"
+                    f"\t[{(included_locations[name] + [name])!r}]!\n"
+                    f"Merging external files failed: duplicate {kind}s are not allowed!",
+                    location_id=location_id,
+                    part=PathPart.VALUE,
+                )
+            target[name] = definition
+            target_locations[name] = included_locations[name]
+
+    def _root_directory_of(self, metadata: object, file_dir: str | None, location_id: LocationId) -> str | None:
+        """The directory in which the files named by a Concept Hierarchy file are looked up after its own directory."""
+        key = ConceptHierarchyDefinition.model_root_directory
+        if not isinstance(metadata, dict) or key not in metadata:
+            return file_dir
+        if not isinstance(metadata[key], str):
             raise CHSyntaxError(
-                f"Concept Hierarchy {ConceptHierarchyDefinition.model_external} must be an array of string values "
-                f"(paths to external Concept Hierarchy definition files relative to the directory of this file)!\n"
-                f"Got {external_content!r}",
-                location_id=location_id + [ConceptHierarchyDefinition.model_external],
+                f'The metadata "{key}" must be a directory path, not {metadata[key]!r}!',
+                location_id=location_id + [ConceptHierarchyDefinition.model_metadata, key],
                 part=PathPart.VALUE,
             )
-        for external_index, external_ch_file in enumerate(external_content):
-            if not isinstance(external_ch_file, str):
-                raise CHSyntaxError(
-                    f"Concept Hierarchy {ConceptHierarchyDefinition.model_external} must be an array of string values "
-                    f"(paths to external Concept Hierarchy definition files relative to the directory of this file)!\n"
-                    f"Got non string file path: {external_ch_file}",
-                    location_id=location_id + [ConceptHierarchyDefinition.model_external, external_index],
-                    part=PathPart.VALUE,
-                )
-            external_location_id = location_id + [
-                ConceptHierarchyDefinition.model_external,
-                external_index,
-                "ext:" + external_ch_file,
-            ]
-            try:
-                external_data_of_ch, ext_file, ext_file_dir = ConceptHierarchyChecker.read_concept_hierarchy(
-                    external_ch_file, file_dir, visited_files, external_location_id, self.ch.path_to_root_dir
-                )
-            except FileNotFoundError:
-                raise CHSyntaxError(
-                    f'External concepts file "{external_ch_file}" not found relative to the path of the root '
-                    f"concept hierarchy file!",
-                    location_id=external_location_id,
-                    part=PathPart.VALUE,
-                )
-            if not isinstance(external_data_of_ch, dict):
-                raise CHSyntaxError(
-                    f"External Concept Hierarchy file at {external_ch_file} is not a JSON object!\n"
-                    f"Got {external_data_of_ch}",
-                    location_id=external_location_id,
-                    part=PathPart.VALUE,
-                )
-            visited_files.add(ext_file)
-            is_shortform = self.is_concepts_shorthand(external_data_of_ch, external_location_id)
-            if is_shortform:
-                external_data_of_ch = {ConceptHierarchyDefinition.model_concepts: external_data_of_ch}
-            ext_concepts, ext_instances, ext_concept_locations, ext_instance_locations = (
-                self.merge_concept_hierarchy_structure_across_files(
-                    external_data_of_ch, external_location_id, ext_file_dir, visited_files, False, is_shortform
-                )
-            )
-            visited_files.remove(ext_file)
-            for ext_concept_name, ext_concept_data in ext_concepts.items():
-                if ext_concept_name in concept_definition:
-                    raise CHSemanticError(
-                        f"Found duplicate concept {ext_concept_name} defined at locations:\n"
-                        f"\t[{(concept_locations[ext_concept_name] + [ext_concept_name])!r}] and\n"
-                        f"\t[{(ext_concept_locations[ext_concept_name] + [ext_concept_name])!r}]!\n"
-                        f"Merging external files failed: duplicate concepts are not allowed!",
-                        location_id=external_location_id,
-                        part=PathPart.VALUE,
-                    )
-                concept_definition[ext_concept_name] = ext_concept_data
-            concept_locations.update(ext_concept_locations)
-            for ext_instance_name, ext_instance_data in ext_instances.items():
-                existing = instance_definition.get(ext_instance_name, MISSING)
-                # the definition of a declared global replaces the declaration
-                if existing is not MISSING and is_marked_expression(ext_instance_data, UNKNOWN_VALUE_MARKER):
-                    continue
-                if existing is not MISSING and not is_marked_expression(existing, UNKNOWN_VALUE_MARKER):
-                    raise CHSemanticError(
-                        f"Found duplicate instance {ext_instance_name} defined at locations:\n"
-                        f"\t[{(instance_locations[ext_instance_name] + [ext_instance_name])!r}] and\n"
-                        f"\t[{(ext_instance_locations[ext_instance_name] + [ext_instance_name])!r}]!\n"
-                        f"Merging external files failed: duplicate instances are not allowed!",
-                        location_id=external_location_id,
-                        part=PathPart.VALUE,
-                    )
-                instance_definition[ext_instance_name] = ext_instance_data
-                instance_locations[ext_instance_name] = ext_instance_locations[ext_instance_name]
+        return sanitize_relative_path(join_path(file_dir if file_dir is not None else str(Path.cwd()), metadata[key]))
 
-        return concept_definition, instance_definition, concept_locations, instance_locations
+    def _load_hierarchy_content(
+        self,
+        content: dict,
+        location_id: LocationId,
+        file_dir: str | None,
+        root_dir: str | None,
+        visited_files: set[str],
+        is_root: bool,
+        is_concepts_shorthand: bool,
+    ) -> tuple[dict, dict, dict[str, LocationId], dict[str, LocationId]]:
+        """
+        The concepts and instances of a root file (the hierarchy's or a package's): first those of the packages its
+        ``external`` imports, then its own ``concepts`` and ``instances``.
+        """
+        concepts: dict = {}
+        instances: dict = {}
+        concept_locations: dict[str, LocationId] = {}
+        instance_locations: dict[str, LocationId] = {}
+        external_key = ConceptHierarchyDefinition.model_external
+        entries = content.get(external_key, [])
+        if not isinstance(entries, list):
+            raise CHSyntaxError(
+                f'"{external_key}" must be an array of packages (names or root files)!\nGot {entries!r}',
+                location_id=location_id + [external_key],
+                part=PathPart.VALUE,
+            )
+        if is_root:
+            self._scan_root_external(entries, location_id + [external_key], file_dir, root_dir)
+        for index, entry in enumerate(entries):
+            entry_location_id = location_id + [external_key, index]
+            package_file = self._package_file_of(entry, is_root, file_dir, root_dir, entry_location_id)
+            imported = self._import_package(package_file, entry_location_id, visited_files)
+            if imported is None:
+                continue
+            self._merge_definitions(
+                ConceptHierarchyDefinition.model_concepts,
+                concepts,
+                concept_locations,
+                imported[0],
+                imported[2],
+                entry_location_id,
+            )
+            self._merge_definitions(
+                ConceptHierarchyDefinition.model_instances,
+                instances,
+                instance_locations,
+                imported[1],
+                imported[3],
+                entry_location_id,
+            )
+        for section in (ConceptHierarchyDefinition.model_concepts, ConceptHierarchyDefinition.model_instances):
+            if section not in content:
+                continue
+            section_location_id = location_id
+            if not (section == ConceptHierarchyDefinition.model_concepts and is_concepts_shorthand):
+                section_location_id = location_id + [section]
+            own, own_locations = self._load_section(
+                content[section], section, section_location_id, file_dir, root_dir, visited_files
+            )
+            is_concepts = section == ConceptHierarchyDefinition.model_concepts
+            self._merge_definitions(
+                section,
+                concepts if is_concepts else instances,
+                concept_locations if is_concepts else instance_locations,
+                own,
+                own_locations,
+                section_location_id,
+            )
+        return concepts, instances, concept_locations, instance_locations
+
+    _PACKAGE_NAME_PATTERN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+    def _package_file_of(
+        self, entry: object, is_root: bool, file_dir: str | None, root_dir: str | None, location_id: LocationId
+    ) -> str:
+        """The root file of the package an entry of ``external`` names: by its name or by its root file."""
+        name = entry
+        if isinstance(entry, dict):
+            if not is_root:
+                raise CHSyntaxError(
+                    f'An object in "{ConceptHierarchyDefinition.model_external}" ("exclude" or "import" of a package) '
+                    f"is only allowed in the root file of the Concept Hierarchy, not in a package!",
+                    location_id=location_id,
+                    part=PathPart.VALUE,
+                )
+            extra = sorted(set(entry) - {"file", "exclude", "import"})
+            if extra or not isinstance(entry.get("file"), str):
+                raise CHSyntaxError(
+                    f'An object in "{ConceptHierarchyDefinition.model_external}" names its package with "file" and '
+                    f'may only have the keys "file", "exclude" and "import"! Got {entry!r}',
+                    location_id=location_id,
+                    part=PathPart.VALUE,
+                )
+            name = entry["file"]
+        if not isinstance(name, str):
+            raise CHSyntaxError(
+                f'"{ConceptHierarchyDefinition.model_external}" must be an array of packages (names or root files)!\n'
+                f"Got a non-string entry: {entry!r}",
+                location_id=location_id,
+                part=PathPart.VALUE,
+            )
+        if self._PACKAGE_NAME_PATTERN.fullmatch(name):
+            return self._find_package(name, location_id)
+        file = ConceptHierarchyChecker.resolve_file(name, file_dir, root_dir)
+        if not os.path.isfile(file):
+            raise CHSyntaxError(
+                f'The package file "{name}" is not in the directory of the file naming it or in its root directory '
+                f"({root_dir!r})!",
+                location_id=location_id,
+                part=PathPart.VALUE,
+            )
+        return file
+
+    def _find_package(self, name: str, location_id: LocationId) -> str:
+        """The root file named ``name`` in a package search path (or one of its subdirectories)."""
+        search_paths = [*self.ch.package_search_paths, self.ch.path_to_root_dir]
+        for search_path in search_paths:
+            if not search_path or not os.path.isdir(search_path):
+                continue
+            candidates: list[str] = []
+            for entry in sorted(os.listdir(search_path)):
+                path = join_path(search_path, entry)
+                if os.path.isdir(path):
+                    candidates += [join_path(path, x) for x in sorted(os.listdir(path)) if x.endswith(".json")]
+                elif entry.endswith(".json"):
+                    candidates.append(path)
+            for candidate in candidates:
+                try:
+                    content = read_json_file(candidate)
+                except (ValueError, OSError):
+                    continue
+                if (
+                    isinstance(content, dict)
+                    and content.get(ConceptHierarchyDefinition.model_name) == name
+                    and set(content) <= ConceptHierarchyDefinition.model_keywords
+                ):
+                    return sanitize_relative_path(candidate)
+        raise CHSyntaxError(
+            f"The package {name!r} was not found in the package search paths {search_paths!r}!",
+            location_id=location_id,
+            part=PathPart.VALUE,
+        )
+
+    def _scan_root_external(
+        self, entries: list, location_id: LocationId, file_dir: str | None, root_dir: str | None
+    ) -> None:
+        """What the root file's ``external`` imports whole, with exclusions, or selectively -- before any is read."""
+        for index, entry in enumerate(entries):
+            entry_location_id = location_id + [index]
+            package_file = self._package_file_of(entry, True, file_dir, root_dir, entry_location_id)
+            try:
+                manifest = read_json_file(package_file)
+            except (OSError, ValueError):
+                continue  # reported when the package is imported
+            name = manifest.get(ConceptHierarchyDefinition.model_name) if isinstance(manifest, dict) else None
+            if not isinstance(name, str):
+                continue
+            self._import_locations[name] = entry_location_id
+            if name in self._whole_packages or name in self._selective_imports:
+                other = self._scanned_files[name]
+                if other != os.path.abspath(package_file):
+                    raise CHSemanticError(
+                        f"Two packages are named {name!r}: {package_file} and {other}!",
+                        location_id=entry_location_id,
+                        part=PathPart.VALUE,
+                    )
+                raise CHSyntaxError(
+                    f"The package {name!r} is named twice in the root-level external!",
+                    location_id=entry_location_id,
+                    part=PathPart.VALUE,
+                )
+            self._scanned_files[name] = os.path.abspath(package_file)
+            if not isinstance(entry, dict):
+                self._whole_packages.add(name)
+                continue
+            if "exclude" in entry and "import" in entry:
+                raise CHSyntaxError(
+                    f'The package {name!r} has both "exclude" and "import": it is either imported whole except some '
+                    f"names, or only with the names it lists (and what they need), not both!",
+                    location_id=entry_location_id,
+                    part=PathPart.VALUE,
+                )
+            if "import" in entry:
+                imports = entry["import"]
+                if not isinstance(imports, list) or any(not isinstance(x, str) for x in imports):
+                    raise CHSyntaxError(
+                        f'The "import" of the package {name!r} must be an array of the names of its concepts and '
+                        f"instances!",
+                        location_id=entry_location_id + ["import"],
+                        part=PathPart.VALUE,
+                    )
+                self._selective_imports[name] = list(imports)
+                continue
+            self._whole_packages.add(name)
+            exclude = entry.get("exclude", {})
+            if (
+                not isinstance(exclude, dict)
+                or set(exclude) - {"concepts", "instances"}
+                or any(not isinstance(v, list) or any(not isinstance(x, str) for x in v) for v in exclude.values())
+            ):
+                raise CHSyntaxError(
+                    f'The "exclude" of the package {name!r} must be an object with the arrays "concepts" and/or '
+                    f'"instances" of names!',
+                    location_id=entry_location_id + ["exclude"],
+                    part=PathPart.VALUE,
+                )
+            self._exclusions[name] = {
+                "concepts": set(exclude.get("concepts", [])),
+                "instances": set(exclude.get("instances", [])),
+            }
+
+    def _import_package(
+        self, package_file: str, location_id: LocationId, visited_files: set[str]
+    ) -> tuple[dict, dict, dict[str, LocationId], dict[str, LocationId]] | None:
+        """Reads a package; ``None`` if it was already imported (a package is imported once)."""
+        key = os.path.abspath(package_file)
+        if key == self._root_file_abs:
+            raise CHSemanticError("The Concept Hierarchy imports itself!", location_id=location_id, part=PathPart.VALUE)
+        if key in self._package_files:
+            if self._importing:
+                self._package_imports.setdefault(self._importing[-1], set()).add(self._package_files[key])
+            return None
+        try:
+            data = read_json_file(key)
+        except FileNotFoundError:
+            raise CHSyntaxError(
+                f'The package file "{package_file}" does not exist!', location_id=location_id, part=PathPart.VALUE
+            ) from None
+        file_dir = str(Path(key).parent)
+        if not isinstance(data, dict) or self.is_concepts_shorthand(data, location_id):
+            raise CHSyntaxError(
+                f'The file "{package_file}" is not a package: a root-level '
+                f'"{ConceptHierarchyDefinition.model_external}" '
+                f"names root files with a name (plain concept files belong in "
+                f'"{ConceptHierarchyDefinition.model_concepts}"."{ConceptHierarchyDefinition.model_concepts_external}").',
+                location_id=location_id,
+                part=PathPart.VALUE,
+            )
+        name = data.get(ConceptHierarchyDefinition.model_name)
+        if not isinstance(name, str) or not check_ch_name(name, allow_starting_with_underscore=True):
+            raise CHSyntaxError(
+                f'The package "{package_file}" needs a "{ConceptHierarchyDefinition.model_name}" (an identifier), '
+                f"got {name!r}!",
+                location_id=location_id,
+                part=PathPart.VALUE,
+            )
+        if self._importing:
+            self._package_imports.setdefault(self._importing[-1], set()).add(name)
+        if name in self._importing:
+            raise CHSemanticError(
+                f"The packages import each other: {' -> '.join([*self._importing, name])}!",
+                location_id=location_id,
+                part=PathPart.VALUE,
+            )
+        for other_file, other_name in self._package_files.items():
+            if other_name == name:
+                raise CHSemanticError(
+                    f"Two packages are named {name!r}: {package_file} and {other_file}!",
+                    location_id=location_id,
+                    part=PathPart.VALUE,
+                )
+        raw_metadata = data.get(ConceptHierarchyDefinition.model_metadata, {})
+        if not isinstance(raw_metadata, dict):
+            raise CHSyntaxError(
+                f'Package "{ConceptHierarchyDefinition.model_metadata}" must be a JSON object.',
+                location_id=location_id + [ConceptHierarchyDefinition.model_metadata],
+                part=PathPart.VALUE,
+            )
+        root_dir = self._root_directory_of(raw_metadata, file_dir, location_id)
+        self._importing.append(name)
+        result = self._load_hierarchy_content(data, location_id, file_dir, root_dir, visited_files, False, False)
+        self._importing.pop()
+        for section in ("concepts", "instances"):
+            skipped = self._skipped.get(name, {}).get(section, set())
+            for excluded in sorted(self._exclusions.get(name, {}).get(section, set()) - skipped):
+                raise CHSemanticError(
+                    f"The Concept Hierarchy excludes the {section[:-1]} {excluded!r} of the package {name!r}, which "
+                    f"does not define it!",
+                    location_id=self._import_locations.get(name, location_id),
+                    part=PathPart.VALUE,
+                )
+        self._package_files[key] = name
+        return result
+
+    def _apply_selective_imports(self, concepts: dict, instances: dict, *locations: dict[str, LocationId]) -> None:
+        """
+        Keeps of a package that is imported only selectively (``{"file": ..., "import": [...]}``) what is needed.
+
+        A package is whole if the root file names it without ``import``, or if a whole package imports it. Every
+        other package keeps only the closure of what is needed: starting from the hierarchy's own definitions, those
+        of the whole packages and the names listed in the ``import``s, every concept and instance whose name a kept
+        definition mentions (in any string of it: parents, types, interfaces, expressions, values, ...) is kept
+        too. Subconcepts are not followed: only what is named or included.
+        """
+        if not self._selective_imports:
+            return
+        imported = set(self._package_files.values())
+        for package, names in self._selective_imports.items():
+            for name in names:
+                if self._concept_packages.get(name) != package and self._instance_packages.get(name) != package:
+                    raise CHSemanticError(
+                        f"The Concept Hierarchy imports {name!r} from the package {package!r}, which does not "
+                        f"define it!",
+                        location_id=self._import_locations.get(package, LocationId()),
+                        part=PathPart.VALUE,
+                    )
+        whole = self._whole_packages & imported
+        pending = list(whole)
+        while pending:
+            for imported_package in self._package_imports.get(pending.pop(), set()):
+                if imported_package not in whole:
+                    whole.add(imported_package)
+                    pending.append(imported_package)
+        filtered = imported - whole
+        if not filtered:
+            return
+        for package in filtered:
+            self.ch.filtered_packages[package] = (
+                sum(1 for p in self._concept_packages.values() if p == package),
+                sum(1 for p in self._instance_packages.values() if p == package),
+            )
+        kept = {name for name, package in self._concept_packages.items() if package not in filtered}
+        kept |= {name for name, package in self._instance_packages.items() if package not in filtered}
+        for names in self._selective_imports.values():
+            kept.update(names)
+        pending = sorted(kept)
+        visited = set(kept)
+        while pending:
+            name = pending.pop()
+            definition = concepts[name] if name in concepts else instances.get(name)
+            for other in names_mentioned_in(definition) if definition is not None else ():
+                if other not in visited and (other in concepts or other in instances):
+                    visited.add(other)
+                    kept.add(other)
+                    pending.append(other)
+        for definitions, packages, definition_locations in (
+            (concepts, self._concept_packages, locations[0]),
+            (instances, self._instance_packages, locations[1]),
+        ):
+            for name in [x for x in definitions if x not in kept]:
+                del definitions[name]
+                definition_locations.pop(name, None)
+                packages.pop(name, None)
+        for name in [x for x in self.ch.global_declarations if x not in kept]:
+            del self.ch.global_declarations[name]
 
     def check_structure(self):
         if self.ch.checked:
             return
 
         self.ch.global_declarations = {}
-        self._concept_source_dirs: dict[str, str | None] = {}
-        """The directory of the file defining each concept (None: the root directory)."""
         base_location_id: LocationId = LocationId()
         if self.ch.file:
             base_location_id.append(join_path(self.ch.path_to_root_dir, self.ch.file))
@@ -542,21 +860,19 @@ class ConceptHierarchyChecker:
             )
         self.ch.metadata = {str(k): str(v) for k, v in raw_meta.items()}
 
-        concept_hierarchy = {
-            k: v
-            for k, v in concept_hierarchy.items()
-            if k not in {ConceptHierarchyDefinition.model_metadata, ConceptHierarchyDefinition.model_name}
-        }
-        concept_definition, instance_definition, concept_locations, instance_locations = (
-            self.merge_concept_hierarchy_structure_across_files(
-                concept_hierarchy,
-                base_location_id,
-                file_dir,
-                visited_files,
-                False,
-                shorthand_concept_hierarchy_concept_only_definition,
-            )
+        root_dir = self._root_directory_of(raw_meta, self.ch.path_to_root_dir, base_location_id)
+        self.ch.path_to_root_dir = root_dir
+        self._reset_loading_state()
+        concept_definition, instance_definition, concept_locations, instance_locations = self._load_hierarchy_content(
+            concept_hierarchy,
+            base_location_id,
+            file_dir,
+            root_dir,
+            visited_files,
+            True,
+            shorthand_concept_hierarchy_concept_only_definition,
         )
+        self._apply_selective_imports(concept_definition, instance_definition, concept_locations, instance_locations)
         if file_path is not None:
             visited_files.remove(file_path)
         assert not visited_files, visited_files
@@ -567,7 +883,9 @@ class ConceptHierarchyChecker:
         for concept_name, concept_def in concept_definition.items():  # type: str, object
             data_resolver = self.ch.external_concept_data_resolver
             if self._uses_default_data_resolver:
-                data_resolver = self._data_chain_resolver(self._concept_source_dirs.get(concept_name))
+                data_resolver = self._data_chain_resolver(
+                    self._concept_source_dirs.get(concept_name), self._concept_root_dirs.get(concept_name)
+                )
             concept_definition = ConceptDefinition(
                 concept_name,
                 concept_def,

@@ -13,6 +13,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - `unknown:` values and global declarations; `conf:` values.
 
 ### Changed
+- External files have one key per kind: the root-level `external` imports packages (root files with a `name`, or their names) and may exclude or selectively import names (`exclude`, `import`, with the closure of what is needed); `external:` inside `concepts` and inside `instances` lists plain concept/instance files. `concepts` and `instances` may be strings, representing the path of an external file. A package's files are also looked up in its `metadata.rootDirectory`. The `external` inside `concepts` is now `external:`.
 - A Function argument's access and provenance may be written in either order.
 - A Function result's provenance is `Addr` or `NoAddr` (default).
 - Argument default values must satisfy the argument's provenance and access.

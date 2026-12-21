@@ -14,12 +14,38 @@
           "type": "object",
           "properties": {
             "version": { "type": "string", "pattern": "^v[0-9]+\\.[0-9]+(\\.[0-9]+)?$" },
-            "author": { "type": "string" }
+            "author": { "type": "string" },
+            "rootDirectory": { "type": "string", "description": "The directory (relative to this file) in which the files named in this file are also looked up, after the directory of the file naming them." }
           }
         },
-        "concepts": { "$ref": "#/$defs/concepts" },
-        "instances": { "$ref": "#/$defs/instances" },
-        "external": { "type": "array", "items": { "type": "string", "pattern": "\\.(ch|json)$" } }
+        "concepts": { "oneOf": [{ "$ref": "#/$defs/concepts" }, { "$ref": "#/$defs/filePath" }] },
+        "instances": { "oneOf": [{ "$ref": "#/$defs/instances" }, { "$ref": "#/$defs/filePath" }] },
+        "external": {
+          "description": "The packages (root files with a name) to import, by root file or by name; an object (only in the root file of the Concept Hierarchy) excludes names of the package that the hierarchy defines itself, or imports only the listed names and what their definitions mention.",
+          "type": "array",
+          "items": {
+            "oneOf": [
+              { "$ref": "#/$defs/filePath" },
+              {
+                "type": "object",
+                "properties": {
+                  "file": { "$ref": "#/$defs/filePath" },
+                  "exclude": {
+                    "type": "object",
+                    "properties": {
+                      "concepts": { "type": "array", "items": { "type": "string" } },
+                      "instances": { "type": "array", "items": { "type": "string" } }
+                    },
+                    "additionalProperties": false
+                  },
+                  "import": { "type": "array", "items": { "type": "string" } }
+                },
+                "required": ["file"],
+                "additionalProperties": false
+              }
+            ]
+          }
+        }
       },
       "required": ["concepts"],
       "additionalProperties": false
@@ -29,6 +55,11 @@
   ],
 
   "$defs": {
+    "filePath": {
+      "type": "string",
+      "description": "The path of a file holding the object (relative to the file naming it, or to the root directory of its package).",
+      "pattern": "\\.(ch|json)$"
+    },
     "concepts": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "$id": "https://cdn.jsdelivr.net/gh/AndreiCostinescu/ConceptHierarchy@develop/documentation/concepts.schema.json",
@@ -40,13 +71,10 @@
           "description": "Content of the root concept",
           "$ref": "#/$defs/concepts/$defs/rootConceptContent"
         },
-        "^external$": {
-          "description": "Array of relative paths to external .ch files to include",
+        "^external:$": {
+          "description": "Array of relative paths to files that are plain objects of concept definitions",
           "type": "array",
-          "items": {
-            "type": "string",
-            "pattern": "\\.(ch|json)$"
-          }
+          "items": { "$ref": "#/$defs/filePath" }
         },
         "^(?!Concept$)[A-Z][A-Za-z0-9_]*$": {
           "description": "Concept definition (name must start with uppercase)",
@@ -1308,6 +1336,11 @@
       "description": "JSON Schema for validating instance definitions in the Concept Hierarchy",
       "type": "object",
       "patternProperties": {
+        "^external:$": {
+          "description": "Array of relative paths to files that are plain objects of instance definitions",
+          "type": "array",
+          "items": { "$ref": "#/$defs/filePath" }
+        },
         "^[A-Za-z][A-Za-z0-9_]*$": {
           "description": "Instance = Global variable (can start with upper or lowercase letter)",
           "$ref": "#/$defs/instances/$defs/instanceDefinition"

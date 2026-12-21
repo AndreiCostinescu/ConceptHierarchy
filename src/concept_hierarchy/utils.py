@@ -14,6 +14,7 @@
 
 import json
 import os
+import re
 from collections import defaultdict
 from copy import deepcopy
 from datetime import date
@@ -89,6 +90,27 @@ def is_number(s, x: Reference = None):
         return True
     except ValueError:
         return False
+
+
+IDENTIFIER_PATTERN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def names_mentioned_in(definition: object) -> set[str]:
+    """The identifiers in every string (keys and values) of a definition: the names of the concepts and instances it
+    may need."""
+    res: set[str] = set()
+    pending = [definition]
+    while pending:
+        value = pending.pop()
+        if isinstance(value, str):
+            res.update(IDENTIFIER_PATTERN.findall(value))
+        elif isinstance(value, dict):
+            for key, item in value.items():
+                res.update(IDENTIFIER_PATTERN.findall(key))
+                pending.append(item)
+        elif isinstance(value, (list, tuple)):
+            pending.extend(value)
+    return res
 
 
 def read_json_file(file_name: str):

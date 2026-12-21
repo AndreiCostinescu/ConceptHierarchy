@@ -76,6 +76,16 @@ code = ch_compile("animal_kingdom.json", target="cpp")
 print(code)
 ```
 
+## External files
+
+- Root level `"external": [...]`: packages, i.e. root files with a `name` (by file, or by name when found in the package
+  search paths). An object `{"file": <package>, "exclude": {"concepts": [...], "instances": [...]}}` or
+  `{"file": <package>, "import": [...]}` (root file only) leaves out names that the hierarchy defines itself, or keeps
+  only the listed names and what their definitions mention.
+- `"concepts": {..., "external:": [...]}` and `"instances": {..., "external:": [...]}`: files that are plain objects of
+  concept / instance definitions. `"concepts"` and `"instances"` may also be the path of such a file.
+- A relative path is looked up next to the file naming it, then in the package's root directory (`metadata.rootDirectory`).
+
 ## Function arguments and values
 
 - An argument is `"<Type>"` or `["<Type>", <accessor>, <provenance>]`, accessor and provenance optional and in either order:

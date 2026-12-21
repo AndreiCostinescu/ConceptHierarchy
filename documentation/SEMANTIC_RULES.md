@@ -449,13 +449,58 @@ After the type, an argument may name one accessor (`Get`, `Modify`, `GetModify`)
 
 - **Source:** `definitions/concept_definition_functions.py` — `split_argument_definition`
 
-## 8. External Data
+## 8. External Files
+
+Three kinds of inclusion, each with its own key (a trailing colon can not be part of a name, so `external:` never clashes with a concept or a global variable):
+
+| Where | Key | The listed files are |
+|---|---|---|
+| root level | `external` | packages: root files with a `name` (or their names) |
+| inside `concepts` | `external:` | plain objects of concept definitions |
+| inside `instances` | `external:` | plain objects of instance definitions |
+
+`concepts` and `instances` may also be the path of a file holding that object (which may itself use `external:`). A concept's `data` may be the path of a file holding the data (the file may contain a further path).
 
 ### 8.1 External data files must be resolvable
 When a concept definition references an external data file, that file must exist and be loadable. A `RuntimeError` from the loader (indicating the file could not be found) is re-raised as a semantic error.
 
 - **Source:** `definitions/concept_definition.py` — `data` property
 - **Location:** the concept's data location
+
+### 8.2 Files are looked up in two places
+A relative path is looked up next to the file naming it, then in the root directory of that file's package: the directory of the root file, or `metadata.rootDirectory` (relative to the root file). The first file found is taken.
+
+- **Source:** `validator/checker.py` — `resolve_file`, `_root_directory_of`
+
+### 8.3 Included files must be of the kind of the key
+A file in `concepts."external:"` or `"concepts": "<path>"` must be a plain object of concept definitions, not a package (a root file); a file in `instances."external:"` or `"instances": "<path>"` must be a plain object. A root-level `external` entry must be a package. A list under the old key `external` inside `concepts` is rejected, naming `external:`.
+
+- **Source:** `validator/checker.py` — `_check_section_file`, `_load_section_object`, `_import_package`
+
+### 8.4 A package has a name and is imported once
+A package needs a `name` (an identifier). It is imported once, whichever way it is reached, and after the packages its own `external` imports. Two different packages may not have the same name, and packages may not import each other (or the hierarchy itself). Objects in `external` are only allowed in the root file of the hierarchy.
+
+- **Source:** `validator/checker.py` — `_import_package`, `_package_file_of`
+
+### 8.5 A package named by its name is found in a search path
+A root-level entry that is an identifier (e.g. `"core"`) names a package: it is the root file with that `name` in one of the package search paths (`create_by_parser(..., {"package_search_paths": [...]})`, then the root directory) or in a subdirectory of one.
+
+- **Source:** `validator/checker.py` — `_find_package`
+
+### 8.6 Every name is defined once
+A concept or instance name may not be defined in two files (or packages), and an instance may not have the name of a concept. The exception: a global declared without a value (`{"unknown:": "<Type>"}`) is defined by exactly one other file, whose definition replaces the declaration.
+
+- **Source:** `validator/checker.py` — `_merge_definitions`, `_register_definitions`
+
+### 8.7 `exclude` names definitions of the package
+`{"file": <package>, "exclude": {"concepts": [...], "instances": [...]}}` does not import the listed names (the hierarchy defines them itself). Each excluded name must be defined by the package.
+
+- **Source:** `validator/checker.py` — `_scan_root_external`, `_import_package`
+
+### 8.8 `import` keeps the closure of what is needed
+`{"file": <package>, "import": [...]}` imports only the listed names of the package. A package is whole if the root file names it without `import`, or if a whole package imports it; every other package keeps only the closure: starting from the hierarchy's own definitions, those of the whole packages and the listed names, every concept and instance whose name a kept definition mentions (in any string of it) is kept too. Subconcepts are not followed. `exclude` and `import` are not combined, and each listed name must be defined by the package.
+
+- **Source:** `validator/checker.py` — `_apply_selective_imports`
 
 ---
 
