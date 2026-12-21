@@ -97,24 +97,27 @@ def read_json_file(file_name: str):
     return res
 
 
-def read_external_data_content(concept_name, external_file, concept_hierarchy_file, path_to_root_dir) -> object:
-    # try to read external file
-    # first try file relative to the root directory
-    file_path = join_path(path_to_root_dir, external_file)
-    if os.path.isfile(file_path):
-        return read_json_file(file_path)
-    print(f"Found external data file: {external_file!r} at concept {concept_name} with wrong format!")
-    # then try external files relative to the main file
-    external_file_path = join_path("/".join(concept_hierarchy_file.split("/")[:-1]), external_file)
-    if os.path.isfile(external_file_path):
-        return read_json_file(external_file_path)
-    elif os.path.isfile(external_file):  # then try external files relative to the python script
-        return read_json_file(external_file)
-    else:
-        raise RuntimeError(
-            f"Could not find external data file {external_file!r} relative to the main file and neither relative to the"
-            f" script at concept {concept_name}..."
-        )
+def find_external_data_file(concept_name, external_file, including_dir, path_to_root_dir) -> str:
+    """
+    Finds the data file of a concept: a relative path is looked up in the directory of the file naming it
+    (``including_dir``), then in the root directory of the Concept Hierarchy, then relative to the working directory.
+    """
+    for base_dir in (including_dir, path_to_root_dir):
+        if base_dir is None:
+            continue
+        file_path = join_path(base_dir, external_file)
+        if os.path.isfile(file_path):
+            return file_path
+    if os.path.isfile(external_file):
+        return external_file
+    raise RuntimeError(
+        f"Could not find external data file {external_file!r} relative to the file naming it, the root "
+        f"directory, or the working directory at concept {concept_name}..."
+    )
+
+
+def read_external_data_content(concept_name, external_file, including_dir, path_to_root_dir) -> object:
+    return read_json_file(find_external_data_file(concept_name, external_file, including_dir, path_to_root_dir))
 
 
 def write_file(file_path, file_content, overwrite_if_same, just_testing: bool = False):

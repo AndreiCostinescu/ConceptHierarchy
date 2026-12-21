@@ -96,6 +96,67 @@ def test_nested_external_paths_are_relative_to_the_including_file(tmp_path):
     assert set(checker.context.model.instances) == {"g"}
 
 
+def test_a_nested_external_path_falls_back_to_the_root_directory(tmp_path):
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / "outer.json").write_text(json.dumps({"concepts": {}, "external": ["shared.json"]}))
+    (tmp_path / "shared.json").write_text(json.dumps({"instances": {"g": 1}}))
+    root = {**build_hierarchy({}), "external": ["sub/outer.json"]}
+    (tmp_path / "root.json").write_text(json.dumps(root))
+
+    checker = ConceptHierarchyChecker(ConceptHierarchyDefinition.create_by_parser(str(tmp_path / "root.json")))
+    checker.check()
+
+    assert set(checker.context.model.instances) == {"g"}
+
+
+def test_the_file_next_to_the_including_file_wins_over_the_root_directory(tmp_path):
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / "outer.json").write_text(json.dumps({"concepts": {}, "external": ["shared.json"]}))
+    (tmp_path / "sub" / "shared.json").write_text(json.dumps({"instances": {"local": 1}}))
+    (tmp_path / "shared.json").write_text(json.dumps({"instances": {"root": 1}}))
+    root = {**build_hierarchy({}), "external": ["sub/outer.json"]}
+    (tmp_path / "root.json").write_text(json.dumps(root))
+
+    checker = ConceptHierarchyChecker(ConceptHierarchyDefinition.create_by_parser(str(tmp_path / "root.json")))
+    checker.check()
+
+    assert set(checker.context.model.instances) == {"local"}
+
+
+def test_a_data_file_is_looked_up_next_to_the_defining_file_before_the_root_directory(tmp_path):
+    (tmp_path / "sub").mkdir()
+    concept = {"Thing": {"directParents": ["Concept"], "data": "thing_data.json"}}
+    (tmp_path / "sub" / "concepts.json").write_text(json.dumps(concept))
+    (tmp_path / "sub" / "thing_data.json").write_text(json.dumps({"properties": {"local": "Integer"}}))
+    (tmp_path / "thing_data.json").write_text(json.dumps({"properties": {"root": "Integer"}}))
+    root = build_hierarchy({})
+    root["concepts"]["external"] = ["sub/concepts.json"]
+    (tmp_path / "root.json").write_text(json.dumps(root))
+
+    checker = ConceptHierarchyChecker(ConceptHierarchyDefinition.create_by_parser(str(tmp_path / "root.json")))
+    checker.check()
+
+    assert set(checker.context.model.domain_concepts["Thing"].property_types) == {"local"}
+
+
+def test_a_chain_of_data_files_is_resolved_relative_to_the_file_just_read(tmp_path):
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / "deeper").mkdir()
+    concept = {"Thing": {"directParents": ["Concept"], "data": "sub/first.json"}}
+    (tmp_path / "concepts.json").write_text(json.dumps(concept))
+    (tmp_path / "sub" / "first.json").write_text(json.dumps("deeper/second.json"))
+    (tmp_path / "sub" / "deeper" / "second.json").write_text(json.dumps("third.json"))
+    (tmp_path / "sub" / "deeper" / "third.json").write_text(json.dumps({"properties": {"chained": "Integer"}}))
+    root = build_hierarchy({})
+    root["concepts"]["external"] = ["concepts.json"]
+    (tmp_path / "root.json").write_text(json.dumps(root))
+
+    checker = ConceptHierarchyChecker(ConceptHierarchyDefinition.create_by_parser(str(tmp_path / "root.json")))
+    checker.check()
+
+    assert set(checker.context.model.domain_concepts["Thing"].property_types) == {"chained"}
+
+
 @pytest.mark.parametrize("child_first", [True, False])
 def test_a_child_may_be_defined_before_its_parent(child_first):
     parent = {"directParents": ["ValueDomain"], "abstract": True, "data": {"templateContext": ["T"]}}

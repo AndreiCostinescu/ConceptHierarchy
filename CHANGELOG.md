@@ -17,6 +17,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - A Function result's provenance is `Addr` or `NoAddr` (default).
 - Argument default values must satisfy the argument's provenance and access.
 - `CustomFunction` interface arguments and their default values follow the Function rules.
+- A relative path of an `external` file or a concept's `data` file is looked up next to the file naming it first, then in the root directory (as in ConceptLibrary).
 
 ### Fixed
 - Unknown root keys, instances-only external files, duplicate globals across files, nested external paths.

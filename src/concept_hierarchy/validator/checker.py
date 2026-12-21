@@ -47,6 +47,7 @@ from concept_hierarchy.definitions.global_variable_definition import GlobalVaria
 from concept_hierarchy.definitions.utils import check_ch_name
 from concept_hierarchy.errors import CHSemanticError, CHSyntaxError, ConceptHierarchyError, LocationId, PathPart
 from concept_hierarchy.utils import (
+    find_external_data_file,
     join_path,
     read_external_data_content,
     read_json_file,
@@ -77,12 +78,23 @@ from concept_hierarchy.validator.value_domain_template_constraint_checks import 
 class ConceptHierarchyChecker:
     @staticmethod
     def read_concept_hierarchy(
-        file: str, path_to_root_dir: str | None, visited_files: set[str], location_id: LocationId
+        file: str,
+        path_to_root_dir: str | None,
+        visited_files: set[str],
+        location_id: LocationId,
+        fallback_dir: str | None = None,
     ) -> tuple[object, str, str]:
+        """Reads ``file``; a relative path is taken relative to ``path_to_root_dir`` (the directory of the file naming
+        it), or, if no file is there, relative to ``fallback_dir`` (the root directory of the hierarchy)."""
         if not os.path.isabs(file):
             if path_to_root_dir is None:
                 path_to_root_dir = str(Path.cwd().absolute())
-            file = sanitize_relative_path(join_path(path_to_root_dir, file))
+            candidate = sanitize_relative_path(join_path(path_to_root_dir, file))
+            if not os.path.isfile(candidate) and fallback_dir is not None:
+                fallback = sanitize_relative_path(join_path(fallback_dir, file))
+                if os.path.isfile(fallback):
+                    candidate = fallback
+            file = candidate
         if file in visited_files:
             raise CHSemanticError(
                 f"Found an infinite loop in file traversal when reading the Concept Hierarchy!\n"
@@ -176,15 +188,29 @@ class ConceptHierarchyChecker:
             raise
         return [name for name in ordered_names if name in alias_dependencies]
 
+    def _data_chain_resolver(self, source_dir: str | None) -> Callable[[str, str], object]:
+        """A data resolver whose every lookup is relative to the file read by the previous one
+        (first: the defining file)."""
+        current_dir = [source_dir]
+
+        def resolve(concept_name: str, external_file: str) -> object:
+            file_path = find_external_data_file(concept_name, external_file, current_dir[0], self.ch.path_to_root_dir)
+            current_dir[0] = os.path.dirname(os.path.abspath(file_path))
+            return read_json_file(file_path)
+
+        return resolve
+
     def __init__(
         self,
         concept_hierarchy_data: ConceptHierarchyDefinition,
         external_data_resolver: Callable[[str, str], object] | None = None,
     ):
         self.model = ConceptHierarchy(concept_hierarchy_data)
+        self._uses_default_data_resolver = external_data_resolver is None
+        self._concept_source_dirs: dict[str, str | None] = {}
         if external_data_resolver is None:
             self.ch.external_concept_data_resolver = lambda x, y: read_external_data_content(
-                x, y, self.ch.file, self.ch.path_to_root_dir
+                x, y, None, self.ch.path_to_root_dir
             )
         else:
             self.ch.external_concept_data_resolver = external_data_resolver
@@ -275,6 +301,8 @@ class ConceptHierarchyChecker:
             k: v for k, v in concept_definition.items() if k != ConceptHierarchyDefinition.model_concepts_external
         }  # exclude external from this dictionary
         concept_locations = {concept_name: concept_location_id for concept_name in concept_definition}
+        for concept_name in concept_definition:
+            self._concept_source_dirs[concept_name] = file_dir
 
         # -- external concepts -----------------------------------------------
         external_concepts_content = concept_hierarchy.get(ConceptHierarchyDefinition.model_concepts, {}).get(
@@ -305,7 +333,7 @@ class ConceptHierarchyChecker:
             ]
             try:
                 external_data_of_concepts, ext_file, ext_file_dir = ConceptHierarchyChecker.read_concept_hierarchy(
-                    external_concepts_file, file_dir, visited_files, external_location_id
+                    external_concepts_file, file_dir, visited_files, external_location_id, self.ch.path_to_root_dir
                 )
             except FileNotFoundError:
                 raise CHSemanticError(
@@ -402,7 +430,7 @@ class ConceptHierarchyChecker:
             ]
             try:
                 external_data_of_ch, ext_file, ext_file_dir = ConceptHierarchyChecker.read_concept_hierarchy(
-                    external_ch_file, file_dir, visited_files, external_location_id
+                    external_ch_file, file_dir, visited_files, external_location_id, self.ch.path_to_root_dir
                 )
             except FileNotFoundError:
                 raise CHSyntaxError(
@@ -464,6 +492,8 @@ class ConceptHierarchyChecker:
             return
 
         self.ch.global_declarations = {}
+        self._concept_source_dirs: dict[str, str | None] = {}
+        """The directory of the file defining each concept (None: the root directory)."""
         base_location_id: LocationId = LocationId()
         if self.ch.file:
             base_location_id.append(join_path(self.ch.path_to_root_dir, self.ch.file))
@@ -535,11 +565,14 @@ class ConceptHierarchyChecker:
         concept_aliases: dict[str, ConceptDefinition] = {}
         defined_concepts: dict[str, ConceptDefinition] = {}
         for concept_name, concept_def in concept_definition.items():  # type: str, object
+            data_resolver = self.ch.external_concept_data_resolver
+            if self._uses_default_data_resolver:
+                data_resolver = self._data_chain_resolver(self._concept_source_dirs.get(concept_name))
             concept_definition = ConceptDefinition(
                 concept_name,
                 concept_def,
                 concept_locations[concept_name],
-                external_data_resolver=self.ch.external_concept_data_resolver,
+                external_data_resolver=data_resolver,
             )
             if concept_definition.is_reference():
                 concept_aliases[concept_name] = concept_definition
