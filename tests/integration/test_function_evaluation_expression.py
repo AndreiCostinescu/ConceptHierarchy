@@ -70,7 +70,7 @@ from tests.integration.test_schema_substitution import holder, vd
 # Hierarchy fragments
 # --------------------------------------------------------------------------------------------------
 
-ADD = function("Add", {"arg1": ["Integer"], "arg2": ["Integer"], "res": "Integer"}, template=GROUND)
+ADD = function("Add", {"arg1": ["Integer"], "arg2": ["Integer"], "res": ["Integer", "Get"]}, template=GROUND)
 """``Add(arg1: Integer, arg2: Integer) -> Integer``, ground, so nothing about it waits on an application."""
 
 INCREMENT = function("Increment", {"arg1": ["Integer", "Any", "Modify"], "arg2": ["Integer"]}, template=GROUND)
@@ -85,7 +85,7 @@ BAD_DEFAULT = add_like("BadAdd", {"arg2": "s:x"})
 """``arg2``'s declared default is a String, which no ``BadAdd<Integer>`` can accept."""
 
 MODIFIABLE = function("Modf", {"arg1": ["Integer"], "res": ["Integer", "Modify"]}, template=GROUND)
-ADDRESSABLE = function("Addrf", {"arg1": ["Integer"], "res": ["Integer", "Addr"]}, template=GROUND)
+ADDRESSABLE = function("Addrf", {"arg1": ["Integer"], "res": ["Integer", "Get", "Addr"]}, template=GROUND)
 LEAF = vd("Leaf", {"type": "object", "additionalProperties": False})
 """A ValueDomain, i.e. a key that names a type which is not a Function."""
 

@@ -217,7 +217,7 @@ class TestModifyRequiresAModifiableResult:
         concepts = {
             **POINT,
             **taking("Integer", "Addr", "Modify"),
-            **returning(["Integer", "Addr"]),
+            **returning(["Integer", "Get", "Addr"]),
             **site({"Src": {}}),
         }
         text = violation(concepts)

@@ -336,7 +336,7 @@ class FunctionDefinition(HiddenImplementationDefinition):
                     f"{'A result' if is_result else 'An argument'} takes at most one accessor of {access_types!r} and "
                     f"one provenance of {provenance_types!r}, got {arg_type_def!r}"
                 )
-        arg_access_type = arg_access_type or "Get"
+        arg_access_type = arg_access_type or ("Modify" if is_result else "Get")
         arg_provenance_type = arg_provenance_type or ("NoAddr" if is_result else "Any")
         if not is_result and arg_provenance_type == "NoAddr" and arg_access_type != "Get":
             raise ValueError(f"A NoAddr argument can not be modified: {arg_type_def!r}")

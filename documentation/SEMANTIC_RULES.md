@@ -445,7 +445,7 @@ The schemes are `product` (default) and `implementation`, for all outputs or per
 - **Source:** `validator/concept_hierarchy_type_checks.py` — `_set_output_confidence`
 
 ### 7.12 Argument accessor and provenance
-After the type, an argument may name one accessor (`Get`, `Modify`, `GetModify`) and one provenance (`Any`, `Addr`, `ResetAddr`, `NoAddr`), in either order; a result only `Get`/`Modify` and `Addr`/`NoAddr` (default). A `NoAddr` argument is `Get`. Default values must satisfy both. `CustomFunction` interfaces follow the same argument rules; they declare no result.
+After the type, an argument may name one accessor (`Get`, `Modify`, `GetModify`) and one provenance (`Any`, `Addr`, `ResetAddr`, `NoAddr`), in either order; a result only `Get`/`Modify` (default `Modify`) and `Addr`/`NoAddr` (default). A `NoAddr` argument is `Get`. Default values must satisfy both. `CustomFunction` interfaces follow the same argument rules; they declare no result.
 
 - **Source:** `definitions/concept_definition_functions.py` — `split_argument_definition`
 

@@ -90,7 +90,7 @@ print(code)
 
 - An argument is `"<Type>"` or `["<Type>", <accessor>, <provenance>]`, accessor and provenance optional and in either order:
   `Get` (default), `Modify`, `GetModify`; `Any` (default), `Addr`, `ResetAddr`, `NoAddr`.
-  A result (`res`) takes `Get`/`Modify` and `NoAddr` (default)/`Addr`.
+  A result (`res`) takes `Get`/`Modify` (default) and `NoAddr` (default)/`Addr`.
 - `"outputConfidence"` (Functions): `"product"` (default) or `"implementation"`, or an object per output.
 - `"associateWithStandardSerialization"` (ValueDomains): `"timestamp"`, `"duration"` or `"number"`.
 - `{"unknown:": "<Type>"}`: a value of that type that is not known, for `ResetAddr` arguments and to declare a global
