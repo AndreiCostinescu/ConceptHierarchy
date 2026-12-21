@@ -1148,7 +1148,11 @@ def _parse_confidence_expression(
     value = parse("value", expr_type, expr_provenance, expr_access)
     if not value.is_valid:
         return failed(value.value.reason)
-    if isinstance(value.value, (Variable, FunctionEvaluation, UnknownValueExpression)):
+    # a property has its own confidence, so its value may be a variable (whose own confidence is not changed)
+    forbidden_values = (FunctionEvaluation, UnknownValueExpression)
+    if confidence_place != ConfidencePlace.PROPERTY:
+        forbidden_values += (Variable,)
+    if isinstance(value.value, forbidden_values):
         return failed(f'"value" must be a literal, not a {value.value.kind_name}')
 
     confidence = content.get("confidence", 1)

@@ -245,6 +245,7 @@ class TestConfidenceOfProperties:
             conf(2, confidence=0.5),
             conf(2, lastMeasured="31.12.2026 18:00:00"),
             conf(2, lastMeasured="s:2026-12-31-18-00-00:000000001"),
+            conf("n", confidence=0.5),
         ],
     )
     def test_accepted(self, value):
@@ -263,7 +264,6 @@ class TestConfidenceOfProperties:
             (conf(2, lastMeasured="s:yesterday"), "no ValueDomain is associated"),
             (conf(2, confidence=-1), "not in [0, 1]"),
             (conf("s:two"), "conf:"),
-            (conf("n"), "must be a literal"),
             (conf({"unknown:": "Integer"}), "unknown value"),
         ],
     )
