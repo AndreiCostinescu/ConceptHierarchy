@@ -179,7 +179,7 @@ ASSOCIATED = {
 
 
 class TestConfidenceOfGlobals:
-    @pytest.mark.parametrize("value", [conf(), conf(confidence=0.5), conf({"Integer": 2}, confidence=0)])
+    @pytest.mark.parametrize("value", [conf(confidence=0.5), conf({"Integer": 2}, confidence=0)])
     def test_accepted(self, value):
         context = check(instances={"g": value})
         assert isinstance(context.model.instances["g"].value.value, ConfidenceExpression)
@@ -191,14 +191,31 @@ class TestConfidenceOfGlobals:
     @pytest.mark.parametrize("value", [{"F": {}}, {"fEval:F": {}}])
     def test_the_confidence_of_a_function_evaluation_is_mandatory(self, value):
         concepts = {"F": function({"res": "Integer"})}
-        assert "mandatory" in rejected(concepts, {"g": conf(value)})
+        assert "give" in rejected(concepts, {"g": conf(value)})
 
     @pytest.mark.parametrize("value", [{"F": {}}, {"fEval:F": {}}])
     def test_the_value_may_be_a_function_evaluation(self, value):
         check({"F": function({"res": "Integer"})}, {"g": conf(value, confidence=0.5)})
 
+    def test_last_measured_replaces_a_missing_confidence_of_an_evaluation(self):
+        concepts = {
+            "F": function({"res": "Integer"}),
+            "Pet": {
+                "directParents": ["Concept"],
+                "data": {
+                    "properties": {
+                        "age": {
+                            "valueDomain": "Integer",
+                            "default": conf({"F": {}}, lastMeasured="31.12.2026 18:00:00"),
+                        }
+                    }
+                },
+            },
+        }
+        check(concepts)
+
     def test_the_confidence_of_a_variable_is_mandatory(self):
-        assert "mandatory" in rejected(instances={"other": "s:x", "g": conf("other")})
+        assert "give" in rejected(instances={"other": "s:x", "g": conf("other")})
 
     def test_the_value_may_be_a_variable(self):
         check(instances={"other": "s:x", "g": conf("other", confidence=0.5)})
@@ -207,7 +224,7 @@ class TestConfidenceOfGlobals:
         assert "unknown value" in rejected(instances={"g": conf({"unknown:": "Integer"})})
 
     def test_the_value_may_be_a_function_instantiation(self):
-        context = check({"F": function({"res": "Integer"})}, {"g": conf({"fInst:F": {}})})
+        context = check({"F": function({"res": "Integer"})}, {"g": conf({"fInst:F": {}}, confidence=0.5)})
         assert context.model.instances["g"].value_type.full_name == "F"
 
     @pytest.mark.parametrize(
@@ -223,23 +240,38 @@ class TestConfidenceOfGlobals:
         assert message in rejected(instances={"other": 1, "g": value})
 
 
+class TestConfidenceExpressionWithoutConfidenceOrLastMeasured:
+    @pytest.mark.parametrize("value", [1, {"F": {}}])
+    def test_is_its_value_and_rejected(self, value):
+        concepts = {"F": function({"res": "Integer"})}
+        assert "give" in rejected(concepts, {"other": 1, "g": conf(value)})
+
+    def test_the_message_names_what_the_place_allows(self):
+        assert 'give "confidence", else' in rejected(instances={"g": conf(1)})
+        age = {"valueDomain": "Integer", "default": conf(1)}
+        concepts = {"Pet": {"directParents": ["Concept"], "data": {"properties": {"age": age}}}}
+        assert 'give "confidence" or "lastMeasured", else' in rejected(concepts)
+
+
 class TestConfidenceOfArguments:
     @pytest.mark.parametrize("provenance", ["Any", "NoAddr"])
     def test_at_an_argument_and_as_its_default(self, provenance):
         interface = {"x": ["Integer", "Get", provenance], "res": "Integer"}
         concepts = {
             "F": function({**interface, "_defaultArgumentValues": {"x": conf(confidence=0.5)}}),
-            "G": function({"y": "Integer", "res": "Integer", "_defaultArgumentValues": {"y": {"F": {"x": conf()}}}}),
+            "G": function(
+                {"y": "Integer", "res": "Integer", "_defaultArgumentValues": {"y": {"F": {"x": conf(confidence=0.5)}}}}
+            ),
         }
         check(concepts)
 
     @pytest.mark.parametrize("provenance", ["Addr", "ResetAddr"])
     def test_not_at_addressable_places(self, provenance):
-        assert "Provenance violation" in rejected(caller(conf(), provenance))
+        assert "Provenance violation" in rejected(caller(conf(confidence=0.5), provenance))
 
     def test_the_confidence_of_an_evaluation_is_mandatory(self):
         concepts = caller(conf({"F": {"out": 1}}), "Any")
-        assert "mandatory" in rejected(concepts)
+        assert "give" in rejected(concepts)
 
     def test_an_evaluation_with_a_confidence(self):
         check(caller(conf({"F": {"out": 1}}, confidence=0.5), "Any"))
@@ -252,7 +284,7 @@ class TestConfidenceOfArguments:
         schema = {"type": "object", "additionalProperties": False, "properties": {"v": {"type": "Integer"}}}
         concepts = {"Box": value_domain(instantiation=schema)}
         check(concepts, {"b": {"Box": {"v": 1}}})
-        assert "only allowed for Function arguments" in rejected(concepts, {"b": {"Box": {"v": conf()}}})
+        assert "only allowed for Function arguments" in rejected(concepts, {"b": {"Box": {"v": conf(confidence=0.5)}}})
 
 
 class TestConfidenceOfProperties:
@@ -313,11 +345,11 @@ class TestConfidenceOfProperties:
 
     def test_a_variable_as_the_default_of_a_static_property(self):
         check(self.static_default(conf("n", confidence=0.5)), {"n": 1})
-        assert "mandatory" in rejected(self.static_default(conf("n")), {"n": 1})
+        assert "give" in rejected(self.static_default(conf("n")), {"n": 1})
 
     @pytest.mark.parametrize("value", [{"F": {}}, {"fEval:F": {}}])
     def test_an_evaluation_in_the_default_of_a_static_property(self, value):
-        assert "mandatory" in rejected(self.static_default(conf(value)), {"n": 1})
+        assert "give" in rejected(self.static_default(conf(value)), {"n": 1})
         check(self.static_default(conf(value, confidence=0.5)), {"n": 1})
 
     @pytest.mark.parametrize("value", [{"unknown:": "Integer"}, conf(1)])

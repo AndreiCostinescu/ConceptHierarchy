@@ -1159,10 +1159,10 @@ def _parse_confidence_expression(
         return failed(f'"value" must be a literal, not a {value.value.kind_name}')
     if expr_provenance in (FunctionArgumentProvenance.ADDR, FunctionArgumentProvenance.RESET_ADDR):
         return failed(f"a copy can not satisfy the {expr_provenance.value} provenance of this place")
-    # a variable or an evaluation has a confidence of its own, which "confidence" would silently replace
-    is_literal = not isinstance(value.value, (Variable, FunctionEvaluation))
-    if not is_literal and "confidence" not in content:
-        return failed(f'"confidence" is mandatory when the value is a {value.value.kind_name}')
+    # without both, the confidence expression would be its value
+    if "confidence" not in content and "lastMeasured" not in content:
+        given = '"confidence" or "lastMeasured"' if "lastMeasured" in allowed_keys else '"confidence"'
+        return failed(f"give {given}. Otherwise, the expression is the value itself")
 
     confidence = content.get("confidence", 1)
     if isinstance(confidence, (int, float)) and not isinstance(confidence, bool):
