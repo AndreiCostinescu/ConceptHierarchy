@@ -44,7 +44,10 @@ from concept_hierarchy.definitions.concept_definition_functions import FunctionD
 from concept_hierarchy.definitions.concept_definition_hidden_implementation import HiddenImplementationDefinition
 from concept_hierarchy.definitions.concept_definition_value_domain import ValueDomainDefinition
 from concept_hierarchy.definitions.concept_hierarchy import ConceptHierarchyDefinition
-from concept_hierarchy.definitions.global_variable_definition import GlobalVariableDefinition
+from concept_hierarchy.definitions.global_variable_definition import (
+    GlobalVariableDefinition,
+    instance_name_of_definition,
+)
 from concept_hierarchy.definitions.utils import check_ch_name
 from concept_hierarchy.errors import CHSemanticError, CHSyntaxError, ConceptHierarchyError, LocationId, PathPart
 from concept_hierarchy.utils import (
@@ -1022,17 +1025,93 @@ class ConceptHierarchyChecker:
 
         self.ch.concepts = defined_concepts
 
+        # an instance that has another name than the variable defining it is a variable of its own, which that
+        #  variable is another name of
+        defining_variables = self._register_instances_with_other_names(
+            defined_instances, instance_definition, instance_locations, all_ancestors
+        )
+
         # an alias is a name like any other, so it collides like one -- on both sides
         for instance_name in list(defined_instances) + list(self.ch.variable_aliases):
             if instance_name in defined_concepts or instance_name in self.ch.concept_aliases:
+                defining_variable = defining_variables.get(instance_name, instance_name)
                 raise CHSemanticError(
                     f"The global variable name {instance_name!r} is also a concept name!\n\tThis can create ambiguity! "
                     f"Please rename the global variable name!",
-                    location_id=instance_locations[instance_name] + [instance_name],
+                    location_id=instance_locations[defining_variable] + [defining_variable],
                     part=PathPart.KEY,
                 )
         self.ch.instances = defined_instances
         self.ch.checked_structure = True
+
+    def _register_instances_with_other_names(
+        self,
+        defined_instances: dict[str, GlobalVariableDefinition],
+        instance_definition: dict,
+        instance_locations: dict,
+        all_ancestors: dict[str, set[str]],
+    ) -> dict[str, str]:
+        """
+        ``"a": {"InstanceBase": {"instanceName": "b", ...}}`` defines the instance ``b``, as a global variable of its
+        own, and ``a`` is another name (an alias) of it. ``b`` must be a new name: not one that any entry of the
+        instances defines (also one defined later, or by another instance), and a valid name.
+
+        Replaces the entries of ``defined_instances`` that define such instances by those of the instances.
+
+        :return: for each such instance, the variable whose entry defines it
+        """
+        instance_base = "InstanceBase"
+        renamed: dict[str, str] = {}
+        """variable (a) -> instance (b)"""
+        for variable_name, variable_definition in list(defined_instances.items()):
+            instance_name = instance_name_of_definition(variable_definition.definition_data)
+            if instance_name is None or instance_name == variable_name:
+                continue
+            (type_name,) = variable_definition.definition_data
+            concept_name = self.ch.canonical_concept_name(type_name.split("<", 1)[0])
+            if concept_name != instance_base and instance_base not in all_ancestors.get(concept_name, ()):
+                continue
+            location = instance_locations[variable_name] + [variable_name]
+            if not check_ch_name(instance_name, allow_starting_with_underscore=True):
+                raise CHSemanticError(
+                    f"The instance {instance_name!r} defined by the global variable {variable_name!r} must have a "
+                    f"valid non-digit-starting string name!",
+                    location_id=location,
+                    part=PathPart.VALUE,
+                )
+            if instance_name in instance_definition or instance_name in renamed.values():
+                raise CHSemanticError(
+                    f"The global variable {variable_name!r} defines the instance {instance_name!r}, which is "
+                    f"already a global variable (or the instance of another one)! Rename the instance, or the "
+                    f"other global variable.",
+                    location_id=location,
+                    part=PathPart.VALUE,
+                )
+            renamed[variable_name] = instance_name
+        if not renamed:
+            return {}
+        instances_with_other_names = {
+            instance_name: GlobalVariableDefinition(
+                instance_name,
+                defined_instances[variable_name].definition_data,
+                instance_locations[variable_name],
+                defined_by=variable_name,
+            )
+            for variable_name, instance_name in renamed.items()
+        }
+        # (the order of the data is kept)
+        entries = {
+            renamed.get(name, name): instances_with_other_names.get(renamed.get(name, name), definition)
+            for name, definition in defined_instances.items()
+        }
+        defined_instances.clear()
+        defined_instances.update(entries)
+        for variable_name, instance_name in renamed.items():
+            self.ch.variable_aliases[variable_name] = instance_name
+        # (the aliases of such a variable are names of the instance)
+        for alias_name, target in self.ch.variable_aliases.items():
+            self.ch.variable_aliases[alias_name] = renamed.get(target, target)
+        return {instance_name: variable_name for variable_name, instance_name in renamed.items()}
 
     def check_after_parsing_concepts(self):
         # promote to subconcepts the concept definitions

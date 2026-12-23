@@ -17,10 +17,39 @@ from concept_hierarchy.definitions.utils import check_ch_name
 from concept_hierarchy.errors import CHSyntaxError, LocationId, PathPart
 
 
+def instance_name_of_definition(definition_data: object) -> str | None:
+    """
+    The name that the instance gives itself in the data of a global variable that defines an instance, i.e. the
+    ``b`` of ``{"<Type>": {"instanceName": "b", ...}}`` (a literal ``"s:b"`` as well), else ``None``.
+
+    This reads the syntax only: whether ``<Type>`` is an instance Type is for the caller to decide.
+    """
+    if not isinstance(definition_data, dict) or len(definition_data) != 1:
+        return None
+    (content,) = definition_data.values()
+    instance_name = content.get("instanceName") if isinstance(content, dict) else None
+    if not isinstance(instance_name, str):
+        return None
+    return instance_name[2:] if instance_name.startswith("s:") else instance_name
+
+
 class GlobalVariableDefinition(DefinitionInsideConceptHierarchy):
     global_variable_name: str = "Global Variable"
 
-    def __init__(self, name: str, definition_data: object, definition_location_id: LocationId):
+    def __init__(
+        self,
+        name: str,
+        definition_data: object,
+        definition_location_id: LocationId,
+        defined_by: str | None = None,
+    ):
+        """
+        :param defined_by: the global variable whose entry in the data defines this one, if that has another name:
+            an instance that has another name than the variable defining it is a variable of its own
+            (``name``), and the variable defining it is another name (an alias) of it.
+            The locations of this definition are those of that entry.
+        """
+        self.defining_variable_name = name if defined_by is None else defined_by
         self.orig_data = None
         self.value = None
         self.value_type = None
@@ -42,7 +71,7 @@ class GlobalVariableDefinition(DefinitionInsideConceptHierarchy):
         return GlobalVariableDefinition.global_variable_name
 
     def definition_location(self) -> LocationId:
-        return super().definition_location() + [self.name]
+        return super().definition_location() + [self.defining_variable_name]
 
     def location_of_impl(self, *keywords: str) -> LocationOfCheckData:
         # processes name-of-variable keyword (after processing parent keywords: "concepts"/"instances")
