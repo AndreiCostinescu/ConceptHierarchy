@@ -11,6 +11,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - `$schema` and `description` root keys.
 - `associateWithStandardSerialization` and `outputConfidence` keywords.
 - `unknown:` values and global declarations; `conf:` values.
+- An instance that has another name than the global variable defining it: `"a": {"Instance<Dog>": {"instanceName": "b", ...}}` defines the instance `b`, and `a` is an alias of it.
 
 ### Changed
 - External files have one key per kind: the root-level `external` imports packages (root files with a `name`, or their names) and may exclude or selectively import names (`exclude`, `import`, with the closure of what is needed); `external:` inside `concepts` and inside `instances` lists plain concept/instance files. `concepts` and `instances` may be strings, representing the path of an external file. A package's files are also looked up in its `metadata.rootDirectory`. The `external` inside `concepts` is now `external:`.
@@ -24,6 +25,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Unknown root keys, instances-only external files, duplicate globals across files, nested external paths.
 - A child defined before its parent.
 - A `CustomFunction` with default argument values crashed the checker.
+- `conf:` values are accepted as the default value of non-static properties, as of static ones.
 
 ## [0.1.0] - 2026-06-05
 ### Added
