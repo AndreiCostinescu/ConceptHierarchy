@@ -216,6 +216,8 @@ class FunctionData(ValueDomainData):
 class GlobalVariableData(ConceptHierarchyData):
     value_type: InstantiatedType
     value: Expression
+    is_read_only: bool
+    """Whether the variable aliases a read-only place: a Function evaluation with a ``Get`` ``Addr`` result."""
 
     def __init__(self, name: str):
         super().__init__(name)

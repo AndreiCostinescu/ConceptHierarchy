@@ -124,6 +124,12 @@ class ExpressionValidator(ExpressionParserValidator):
     def get_variable_scope_index(self, variable_name: str) -> int:
         return self.context.variable_context.frame_index_of(self.context.ch.canonical_variable_name(variable_name))
 
+    def is_read_only_variable(self, variable_name: str) -> bool:
+        if self.get_variable_scope_index(variable_name) != 0:
+            return False  # (a Function argument or a variable of a nested call shadows the global variable)
+        global_variable = self.context.model.instances.get(self.context.ch.canonical_variable_name(variable_name))
+        return global_variable is not None and global_variable.is_read_only
+
     def is_type_abstract(self, candidate_type: InstantiatedType | TemplateDependentType) -> bool:
         return not self.context.model.value_domains[candidate_type.clean_name].instantiable
 

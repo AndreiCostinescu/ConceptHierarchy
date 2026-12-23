@@ -134,9 +134,16 @@ class Variable(ExpressionValue):
         is_strict_subtype: bool | None = None,
         *,
         scope_index: int,
+        is_read_only: bool = False,
     ):
         super().__init__(value_type=variable_type, is_strict_subtype=is_strict_subtype)
         self.variable_name = variable_name
+
+        self.is_read_only = is_read_only
+        """
+        Whether the variable is an alias of a read-only place (a global variable defined by a Function evaluation with
+        a ``Get`` ``Addr`` result): it can be read, but not be passed to an argument that modifies it.
+        """
 
         self.scope_index = scope_index
         """
@@ -156,6 +163,10 @@ class Variable(ExpressionValue):
     def is_addressable(self) -> bool:
         """A variable names a place, which is the whole of what makes it addressable."""
         return True
+
+    @property
+    def is_modifiable(self) -> bool:
+        return not self.is_read_only
 
     @property
     def variable_type(self) -> TypeValue:

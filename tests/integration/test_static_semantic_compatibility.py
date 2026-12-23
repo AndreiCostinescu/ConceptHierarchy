@@ -326,3 +326,50 @@ def test_a_default_must_be_writable_for_a_modified_argument(access):
     concepts = {**taking("Integer", "Any", access), **returning(["Integer", "Addr", "Get"])}
     concepts["F"]["data"]["interface"]["_defaultArgumentValues"] = {"p": {"Src": {}}}
     assert "Access violation" in violation(concepts)
+
+
+# ==================================================================================================
+# 4. A global variable defined by an Addr result is an alias of that place
+# ==================================================================================================
+
+
+def accepts_global(concepts: dict, definition: object, access: str, provenance: str = "Any") -> bool:
+    """Whether ``F`` (argument with ``access``, ``provenance``) accepts the global ``g`` defined by ``definition``."""
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            check_concepts(
+                {**POINT, **taking("Integer", provenance, access), **concepts, **site("g")},
+                instances={"g": definition},
+            )
+        return True
+    except ConceptHierarchyError:
+        return False
+
+
+class TestGlobalVariableOfAnAddrResultIsAnAlias:
+    """
+    The variable is the place the evaluation returns, not a copy of it: reading it reads the place, and writing
+    it writes the place. So it is as modifiable as the result is (a ``Get`` result is read-only), whereas the
+    variable of a result that is not a place is a value of its own.
+    """
+
+    @pytest.mark.parametrize("access", ["Modify", "GetModify"])
+    def test_an_alias_of_a_read_only_place_can_not_be_modified(self, access):
+        with pytest.raises(ConceptHierarchyError) as excinfo:
+            with contextlib.redirect_stdout(io.StringIO()):
+                check_concepts(
+                    {**POINT, **taking("Integer", "Any", access), **returning(["Integer", "Get", "Addr"]), **site("g")},
+                    instances={"g": {"Src": {}}},
+                )
+        assert "Access violation" in str(excinfo.value) and "not modifiable" in str(excinfo.value)
+
+    @pytest.mark.parametrize("provenance", ["Any", "Addr"])
+    def test_an_alias_of_a_read_only_place_can_be_read(self, provenance):
+        assert accepts_global(returning(["Integer", "Get", "Addr"]), {"Src": {}}, "Get", provenance)
+
+    @pytest.mark.parametrize("provenance", ["Any", "Addr"])
+    def test_an_alias_of_a_modifiable_place_can_be_modified(self, provenance):
+        assert accepts_global(returning(["Integer", "Modify", "Addr"]), {"Src": {}}, "Modify", provenance)
+
+    def test_a_value_that_is_not_a_place_is_modifiable(self):
+        assert accepts_global(returning(["Integer", "Get"]), {"Src": {}}, "Modify")

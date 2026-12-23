@@ -457,6 +457,11 @@ After the type, an argument may name one accessor (`Get`, `Modify`, `GetModify`)
 
 - **Source:** `definitions/concept_definition_functions.py` — `split_argument_definition`
 
+### 7.13 A global variable defined by an `Addr` result is an alias
+A global variable defined by a Function evaluation whose result is `Addr` is the place the evaluation returns (not a copy of it); a result that is not `Addr` is copied. Such an alias of a `Get` result is read-only: passing it to an argument that is `Modify` or `GetModify` is an access violation ("not modifiable"); it can be passed to `Get` arguments.
+
+- **Source:** `validator/expression_checks.py` — `GlobalVariableData.is_read_only`, `Variable.is_modifiable`
+
 ## 8. External Files
 
 Three kinds of inclusion, each with its own key (a trailing colon can not be part of a name, so `external:` never clashes with a concept or a global variable):

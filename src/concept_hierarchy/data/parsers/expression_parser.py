@@ -167,6 +167,13 @@ class ExpressionParserValidator(ABC):
         arguments and a nested call's introduce names above the globals and shadow them.
         """
 
+    def is_read_only_variable(self, variable_name: str) -> bool:
+        """
+        Whether the variable ``variable_name`` (as it resolves now) can not be written: a global variable that is an
+        alias of a read-only place, i.e. defined by a Function evaluation with a ``Get`` ``Addr`` result.
+        """
+        return False
+
     @abstractmethod
     def is_type_abstract(self, candidate_type: InstantiatedType | TemplateDependentType) -> bool:
         pass
@@ -1175,19 +1182,27 @@ def _parse_confidence_expression(
     return result(ConfidenceExpression(value, confidence, last_measured))
 
 
+def get_expression_value(
+    json_value: object,
+    expr_type: TypeValue,
+    validator: ExpressionParserValidator,
+    location_id: LocationId,
+) -> ExpressionValue:
+    """The expression as far as its syntax is parsed (not its subexpressions): enough for its type and provenance."""
+    if is_marked_expression(json_value, CONFIDENCE_MARKER):
+        content = json_value[CONFIDENCE_MARKER]
+        if isinstance(content, dict) and "value" in content:
+            json_value = content["value"]
+    return _parse_syntax_of_expression(json_value, expr_type, validator, location_id, recursively_parse=False)
+
+
 def get_expression_type(
     json_value: object,
     expr_type: TypeValue,
     validator: ExpressionParserValidator,
     location_id: LocationId,
 ) -> TypeValue | None:
-    if is_marked_expression(json_value, CONFIDENCE_MARKER):
-        content = json_value[CONFIDENCE_MARKER]
-        if isinstance(content, dict) and "value" in content:
-            json_value = content["value"]
-    return _parse_syntax_of_expression(
-        json_value, expr_type, validator, location_id, recursively_parse=False
-    ).value_type
+    return get_expression_value(json_value, expr_type, validator, location_id).value_type
 
 
 def _parse_syntax_of_expression(
@@ -1420,7 +1435,15 @@ def _parse_syntax_of_expression_with_instantiated_type(
                 return [VariableWithTemplateType(json_value, var_type, scope_index=var_scope)]
             assert isinstance(var_type, InstantiatedType), f"{var_type} of type {str(type(var_type))}"
             if _check_if_subtype(validator, var_type, expr_type, expr_template_context, location_id):
-                return [Variable(json_value, var_type, var_type != expr_type, scope_index=var_scope)]
+                return [
+                    Variable(
+                        json_value,
+                        var_type,
+                        var_type != expr_type,
+                        scope_index=var_scope,
+                        is_read_only=validator.is_read_only_variable(json_value),
+                    )
+                ]
             else:
                 reason = f"Type {var_type} of variable {json_value} is not a subtype of {expr_type}!"
                 attempts.append(ExpressionAttempt(ExpressionKind.VARIABLE, reason, tried_type=var_type))

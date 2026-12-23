@@ -38,6 +38,7 @@ from concept_hierarchy.data.expressions.subexpressions import (
 )
 from concept_hierarchy.data.parsers.expression_parser import (
     get_expression_type,
+    get_expression_value,
     parse_expression,
 )
 from concept_hierarchy.data.types.concept_hierarchy_types import InstantiatedType, TypeValue, frozendict
@@ -417,12 +418,15 @@ def init_expressions(context: ConceptHierarchyContext):
                 "ValueDomain", global_var_data.definition_location_id
             )
         global_var_model = GlobalVariableData(global_var_name)
-        expr_type_res = get_expression_type(
+        expr_value = get_expression_value(
             global_var_data.value,
             value_domain_type,
             context.expression_parser_validator,
             global_var_data.definition_location(),
         )
+        expr_type_res = expr_value.value_type
+        # a global variable defined by a Function evaluation with an Addr result is an alias of the place it returns
+        global_var_model.is_read_only = expr_value.is_addressable and not expr_value.is_modifiable
         if expr_type_res is None:
             raise CHSemanticError(
                 f"Could not determine the type of expression {global_var_data.value}",
