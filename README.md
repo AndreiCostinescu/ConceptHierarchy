@@ -95,7 +95,7 @@ print(code)
 - `"associateWithStandardSerialization"` (ValueDomains): `"timestamp"`, `"duration"` or `"number"`.
 - `{"unknown:": "<Type>"}`: a value of that type that is not known, for `ResetAddr` arguments and to declare a global
   that another file defines.
-- `{"conf:": {"value": 2, "confidence": 0.5, "lastMeasured": "31.12.2026 18:00:00"}}`: a literal with its confidence, for
+- `{"conf:": {"value": 2, "confidence": 0.5, "lastMeasured": "31.12.2026 18:00:00"}}`: a copy of a literal, variable or Function evaluation with the given confidence (mandatory for the last two), for
   property values and property defaults (static or not) and, without `lastMeasured`, for global variables and
   Function arguments.
 

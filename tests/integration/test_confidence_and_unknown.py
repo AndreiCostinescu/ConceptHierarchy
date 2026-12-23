@@ -189,12 +189,22 @@ class TestConfidenceOfGlobals:
         check(ASSOCIATED, {"g": conf(confidence={"Certainty": "s:high"})})
 
     @pytest.mark.parametrize("value", [{"F": {}}, {"fEval:F": {}}])
-    def test_the_value_is_not_a_function_evaluation(self, value):
+    def test_the_confidence_of_a_function_evaluation_is_mandatory(self, value):
         concepts = {"F": function({"res": "Integer"})}
-        assert "must be a literal" in rejected(concepts, {"g": conf(value)})
+        assert "mandatory" in rejected(concepts, {"g": conf(value)})
 
-    def test_the_value_is_not_a_variable(self):
-        rejected(instances={"other": 1, "g": conf("other")})
+    @pytest.mark.parametrize("value", [{"F": {}}, {"fEval:F": {}}])
+    def test_the_value_may_be_a_function_evaluation(self, value):
+        check({"F": function({"res": "Integer"})}, {"g": conf(value, confidence=0.5)})
+
+    def test_the_confidence_of_a_variable_is_mandatory(self):
+        assert "mandatory" in rejected(instances={"other": "s:x", "g": conf("other")})
+
+    def test_the_value_may_be_a_variable(self):
+        check(instances={"other": "s:x", "g": conf("other", confidence=0.5)})
+
+    def test_the_value_is_not_unknown(self):
+        assert "unknown value" in rejected(instances={"g": conf({"unknown:": "Integer"})})
 
     def test_the_value_may_be_a_function_instantiation(self):
         context = check({"F": function({"res": "Integer"})}, {"g": conf({"fInst:F": {}})})
@@ -227,9 +237,12 @@ class TestConfidenceOfArguments:
     def test_not_at_addressable_places(self, provenance):
         assert "Provenance violation" in rejected(caller(conf(), provenance))
 
-    def test_an_evaluation_is_not_a_literal(self):
+    def test_the_confidence_of_an_evaluation_is_mandatory(self):
         concepts = caller(conf({"F": {"out": 1}}), "Any")
-        assert "must be a literal" in rejected(concepts)
+        assert "mandatory" in rejected(concepts)
+
+    def test_an_evaluation_with_a_confidence(self):
+        check(caller(conf({"F": {"out": 1}}, confidence=0.5), "Any"))
 
     def test_no_last_measured(self):
         value = conf(lastMeasured="31.12.2026 18:00:00")
@@ -300,9 +313,15 @@ class TestConfidenceOfProperties:
 
     def test_a_variable_as_the_default_of_a_static_property(self):
         check(self.static_default(conf("n", confidence=0.5)), {"n": 1})
+        assert "mandatory" in rejected(self.static_default(conf("n")), {"n": 1})
 
-    @pytest.mark.parametrize("value", [{"F": {}}, {"fEval:F": {}}, {"unknown:": "Integer"}, conf(1)])
-    def test_not_an_evaluation_in_the_default_of_a_static_property(self, value):
+    @pytest.mark.parametrize("value", [{"F": {}}, {"fEval:F": {}}])
+    def test_an_evaluation_in_the_default_of_a_static_property(self, value):
+        assert "mandatory" in rejected(self.static_default(conf(value)), {"n": 1})
+        check(self.static_default(conf(value, confidence=0.5)), {"n": 1})
+
+    @pytest.mark.parametrize("value", [{"unknown:": "Integer"}, conf(1)])
+    def test_not_unknown_or_nesting_in_the_default_of_a_static_property(self, value):
         assert "conf:" in rejected(self.static_default(conf(value)), {"n": 1})
 
     @pytest.mark.parametrize(
