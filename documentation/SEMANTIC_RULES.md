@@ -78,6 +78,14 @@ A global variable (instance) and a concept may not share a name, as this creates
 - **Source:** `validator/checker.py` — `check_structure`
 - **Location:** `["instances", <name>]`
 
+### 1.8 An instance may have another name than the global variable defining it
+`"a": {"<InstanceType>": {"instanceName": "b", ...}}` (`"s:b"` or `"b"`, where `<InstanceType>` is `InstanceBase` or one of its subconcepts, possibly templated) defines the instance `b` as a global variable of its own; `a` is another name (an alias) of it, like a variable whose value is the string `"b"`. References to `a` (and to aliases of `a`) resolve to `b`.
+
+`b` must be a new name: no entry of `instances` may define it (also one that comes later), no other variable may define an instance with that name, it must not be a concept name (1.7) and must be a valid identifier. An `instanceName` equal to the name of the variable defines no alias.
+
+- **Source:** `validator/checker.py` — `_register_instances_with_other_names`
+- **Location:** `["instances", <a>]`
+
 ---
 
 ## 2. Concept Classification and Parent-Type Rules

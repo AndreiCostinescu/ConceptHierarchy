@@ -96,9 +96,16 @@ print(code)
 - `{"unknown:": "<Type>"}`: a value of that type that is not known, for `ResetAddr` arguments and to declare a global
   that another file defines.
 - `{"conf:": {"value": 2, "confidence": 0.5, "lastMeasured": "31.12.2026 18:00:00"}}`: a literal with its confidence, for
-  property values and, without `lastMeasured`, for global variables and Function arguments.
+  property values and property defaults (static or not) and, without `lastMeasured`, for global variables and
+  Function arguments.
 
 The full rules are in [SEMANTIC_RULES.md](documentation/SEMANTIC_RULES.md).
+
+## Instances
+
+`"a": {"Instance<Dog>": {"instanceName": "b", ...}}` defines the instance `b` (a global variable of its own, a new
+name); `a` is another name of it, like `"a": "b"`. Without `instanceName`, or with `"a"`, the instance is named like
+the variable.
 
 ## Supported backends
 
