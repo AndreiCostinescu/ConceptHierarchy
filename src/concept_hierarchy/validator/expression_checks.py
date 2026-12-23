@@ -229,7 +229,7 @@ def check_expressions_in_domain_concept_definition(
                 FunctionArgumentAccessor.GET,
                 context.expression_parser_validator,
                 p_default_location_id,
-                confidence_place=ConfidencePlace.PROPERTY if p_is_static else ConfidencePlace.NONE,
+                confidence_place=ConfidencePlace.PROPERTY,
             )
             if not prop_expr.is_valid:
                 raise invalid_expression_error(prop_expr, p_default_location_id)

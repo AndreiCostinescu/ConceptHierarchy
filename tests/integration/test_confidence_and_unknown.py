@@ -188,6 +188,18 @@ class TestConfidenceOfGlobals:
     def test_the_confidence_may_be_an_expression_of_the_associated_value_domain(self):
         check(ASSOCIATED, {"g": conf(confidence={"Certainty": "s:high"})})
 
+    @pytest.mark.parametrize("value", [{"F": {}}, {"fEval:F": {}}])
+    def test_the_value_is_not_a_function_evaluation(self, value):
+        concepts = {"F": function({"res": "Integer"})}
+        assert "must be a literal" in rejected(concepts, {"g": conf(value)})
+
+    def test_the_value_is_not_a_variable(self):
+        rejected(instances={"other": 1, "g": conf("other")})
+
+    def test_the_value_may_be_a_function_instantiation(self):
+        context = check({"F": function({"res": "Integer"})}, {"g": conf({"fInst:F": {}})})
+        assert context.model.instances["g"].value_type.full_name == "F"
+
     @pytest.mark.parametrize(
         ("value", "message"),
         [
@@ -259,6 +271,39 @@ class TestConfidenceOfProperties:
 
     def test_last_measured_may_be_an_expression_of_the_associated_value_domain(self):
         check({**self.CONCEPTS, **ASSOCIATED}, self.data(conf(2, lastMeasured={"Moment": "s:now"})))
+
+    @staticmethod
+    def static_default(default: object) -> dict:
+        age = {"valueDomain": "Integer", "static": True, "default": default}
+        return {
+            "F": function({"res": "Integer"}),
+            "Pet": {"directParents": ["Concept"], "data": {"properties": {"age": age}}},
+        }
+
+    @pytest.mark.parametrize("static", [None, False, True])
+    @pytest.mark.parametrize(
+        "default", [conf(2, confidence=0.5), conf(2, lastMeasured="31.12.2026 18:00:00"), conf("n", confidence=0.5)]
+    )
+    def test_as_the_default_of_a_property(self, static, default):
+        age = {"valueDomain": "Integer", "default": default}
+        if static is not None:
+            age["static"] = static
+        check({"Pet": {"directParents": ["Concept"], "data": {"properties": {"age": age}}}}, {"n": 1})
+
+    @pytest.mark.parametrize("static", [None, False])
+    @pytest.mark.parametrize("value", [{"unknown:": "Integer"}, conf(1)])
+    def test_not_an_unknown_value_or_nesting_in_the_default_of_a_non_static_property(self, static, value):
+        age = {"valueDomain": "Integer", "default": conf(value)}
+        if static is not None:
+            age["static"] = static
+        assert "conf:" in rejected({"Pet": {"directParents": ["Concept"], "data": {"properties": {"age": age}}}})
+
+    def test_a_variable_as_the_default_of_a_static_property(self):
+        check(self.static_default(conf("n", confidence=0.5)), {"n": 1})
+
+    @pytest.mark.parametrize("value", [{"F": {}}, {"fEval:F": {}}, {"unknown:": "Integer"}, conf(1)])
+    def test_not_an_evaluation_in_the_default_of_a_static_property(self, value):
+        assert "conf:" in rejected(self.static_default(conf(value)), {"n": 1})
 
     @pytest.mark.parametrize(
         ("value", "message"),
