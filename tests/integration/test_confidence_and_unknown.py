@@ -247,10 +247,10 @@ class TestConfidenceExpressionWithoutConfidenceOrLastMeasured:
         assert "give" in rejected(concepts, {"other": 1, "g": conf(value)})
 
     def test_the_message_names_what_the_place_allows(self):
-        assert 'give "confidence", else' in rejected(instances={"g": conf(1)})
+        assert 'give "confidence". Otherwise, the expression is the value itself' in rejected(instances={"g": conf(1)})
         age = {"valueDomain": "Integer", "default": conf(1)}
         concepts = {"Pet": {"directParents": ["Concept"], "data": {"properties": {"age": age}}}}
-        assert 'give "confidence" or "lastMeasured", else' in rejected(concepts)
+        assert 'give "confidence" or "lastMeasured". Otherwise, the expression is the value itself' in rejected(concepts)
 
 
 class TestConfidenceOfArguments:
