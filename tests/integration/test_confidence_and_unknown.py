@@ -250,7 +250,9 @@ class TestConfidenceExpressionWithoutConfidenceOrLastMeasured:
         assert 'give "confidence". Otherwise, the expression is the value itself' in rejected(instances={"g": conf(1)})
         age = {"valueDomain": "Integer", "default": conf(1)}
         concepts = {"Pet": {"directParents": ["Concept"], "data": {"properties": {"age": age}}}}
-        assert 'give "confidence" or "lastMeasured". Otherwise, the expression is the value itself' in rejected(concepts)
+        assert 'give "confidence" or "lastMeasured". Otherwise, the expression is the value itself' in rejected(
+            concepts
+        )
 
 
 class TestConfidenceOfArguments:
