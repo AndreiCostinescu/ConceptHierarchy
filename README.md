@@ -76,37 +76,36 @@ code = ch_compile("animal_kingdom.json", target="cpp")
 print(code)
 ```
 
-## Project layout
+## External files
 
-```
-src/concept_hierarchy/
-├── __init__.py                                     # Public API: exports ch_compile and version
-├── cli.py                                          # CLI entry point (compile / validate subcommands)
-├── compiler.py                                     # Pipeline orchestrator: parse → validate → codegen
-├── errors.py                                       # CHSyntaxError / CHSemanticError with location tracking
-├── models.py                                       # ConceptHierarchyModel: root data structure from parsing
-├── utils.py                                        # Path helpers, string utilities, tab constant
-│
-├── definitions/                                    # Parsed and validated definition objects
-│   ├── definition.py                               # Abstract base: name validation and location tracking
-│   ├── concept_definition.py                       # ConceptDefinition: parents, description, raw data
-│   ├── concept_definition_hidden_implementation.py # HiddenImplementationDefinition: template args, abstract flag, impl path
-│   ├── concept_definition_value_domain.py          # ValueDomainDefinition: instantiation and serialization config
-│   ├── concept_definition_functions.py             # FunctionDefinition: interface, procedure, inversion, variations, scopes
-│   ├── concept_definition_domain_concept.py        # DomainConceptDefinition + PropertyDefinition: properties and functions
-│   ├── global_variable_definition.py               # GlobalVariableDefinition: global instance variables
-│   └── utils.py                                    # check_ch_name: identifier naming rules
-│
-├── validator/                                      # Semantic validation
-│   └── checker.py                                  # check_model: full syntax and semantic checks on the model
-│
-├── codegen/                                        # Code generation dispatch
-│   └── generator.py                                # generate(model, target): routes to the appropriate backend
-│
-└── backends/                                       # Language-specific code generators
-    ├── base.py                                     # BaseBackend: abstract interface (generate(model) → str)
-    └── cpp.py                                      # C++ backend: emits .hpp header with class hierarchies
-```
+- Root level `"external": [...]`: packages, i.e. root files with a `name` (by file, or by name when found in the package
+  search paths). An object `{"file": <package>, "exclude": {"concepts": [...], "instances": [...]}}` or
+  `{"file": <package>, "import": [...]}` (root file only) leaves out names that the hierarchy defines itself, or keeps
+  only the listed names and what their definitions mention.
+- `"concepts": {..., "external:": [...]}` and `"instances": {..., "external:": [...]}`: files that are plain objects of
+  concept / instance definitions. `"concepts"` and `"instances"` may also be the path of such a file.
+- A relative path is looked up next to the file naming it, then in the package's root directory (`metadata.rootDirectory`).
+
+## Function arguments and values
+
+- An argument is `"<Type>"` or `["<Type>", <accessor>, <provenance>]`, accessor and provenance optional and in either order:
+  `Get` (default), `Modify`, `GetModify`; `Any` (default), `Addr`, `ResetAddr`, `NoAddr`.
+  A result (`res`) takes `Get`/`Modify` (default) and `NoAddr` (default)/`Addr`.
+- `"outputConfidence"` (Functions): `"product"` (default) or `"implementation"`, or an object per output.
+- `"associateWithStandardSerialization"` (ValueDomains): `"timestamp"`, `"duration"` or `"number"`.
+- `{"unknown:": "<Type>"}`: a value of that type that is not known, for `ResetAddr` arguments and to declare a global
+  that another file defines.
+- `{"conf:": {"value": 2, "confidence": 0.5, "lastMeasured": "31.12.2026 18:00:00"}}`: a copy of a literal, variable or Function evaluation with the given confidence and/or time (at least one of the two), for
+  property values and property defaults (static or not) and, without `lastMeasured`, for global variables and
+  Function arguments.
+
+The full rules are in [SEMANTIC_RULES.md](documentation/SEMANTIC_RULES.md).
+
+## Instances
+
+`"a": {"Instance<Dog>": {"instanceName": "b", ...}}` defines the instance `b` (a global variable of its own, a new
+name); `a` is another name of it, like `"a": "b"`. Without `instanceName`, or with `"a"`, the instance is named like
+the variable.
 
 ## Supported backends
 
@@ -124,17 +123,17 @@ sign-off, GPG commit signing, coding standards, and the PR checklist.
 ```bash
 git clone https://github.com/AndreiCostinescu/ConceptHierarchy.git
 cd ConceptHierarchy
-make setup
+python dev.py setup python
 ```
 
-`make setup` installs dev dependencies (including ruff and pre-commit) and
-registers the git hooks so formatting and linting run automatically on every
-commit.
+`python dev.py setup python` installs dev dependencies (including ruff and
+pre-commit) and registers the git hooks so formatting and linting run
+automatically on every commit.
 
 ```bash
-make lint      # check formatting + linting
-make format    # auto-fix formatting and safe lint issues
-pytest         # run the test suite
+python dev.py lint python      # check formatting + linting
+python dev.py format python    # auto-fix formatting and safe lint issues
+pytest                         # run the test suite
 ```
 
 ## License

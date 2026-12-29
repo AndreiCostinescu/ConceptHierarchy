@@ -14,12 +14,24 @@
 
 import json
 import os
+import re
 from collections import defaultdict
 from copy import deepcopy
 from datetime import date
 from pathlib import Path
+from typing import Generic, TypeVar
+
+from frozendict import frozendict
 
 tab = "    "
+
+
+T = TypeVar("T")
+
+
+class Reference(Generic[T]):
+    def __init__(self, x: T | None = None):
+        self.ref: T | None = x
 
 
 def capitalize(s: str) -> str:
@@ -58,11 +70,6 @@ def sanitize_include_relative_paths(include_header: str) -> str:
     return pre + include_header + post
 
 
-class Reference:
-    def __init__(self, x=None):
-        self.ref = x
-
-
 def is_integer(s, x: Reference = None):
     try:
         if x is None:
@@ -85,30 +92,54 @@ def is_number(s, x: Reference = None):
         return False
 
 
+IDENTIFIER_PATTERN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def names_mentioned_in(definition: object) -> set[str]:
+    """The identifiers in every string (keys and values) of a definition: the names of the concepts and instances it
+    may need."""
+    res: set[str] = set()
+    pending = [definition]
+    while pending:
+        value = pending.pop()
+        if isinstance(value, str):
+            res.update(IDENTIFIER_PATTERN.findall(value))
+        elif isinstance(value, dict):
+            for key, item in value.items():
+                res.update(IDENTIFIER_PATTERN.findall(key))
+                pending.append(item)
+        elif isinstance(value, (list, tuple)):
+            pending.extend(value)
+    return res
+
+
 def read_json_file(file_name: str):
     with open(file_name) as f:
         res = json.load(f)
     return res
 
 
-def read_external_data_content(concept_name, external_file, concept_hierarchy_file, path_to_root_dir) -> object:
-    # try to read external file
-    # first try file relative to the root directory
-    file_path = join_path(path_to_root_dir, external_file)
-    if os.path.isfile(file_path):
-        return read_json_file(file_path)
-    print(f"Found external data file: {external_file!r} at concept {concept_name} with wrong format!")
-    # then try external files relative to the main file
-    external_file_path = join_path("/".join(concept_hierarchy_file.split("/")[:-1]), external_file)
-    if os.path.isfile(external_file_path):
-        return read_json_file(external_file_path)
-    elif os.path.isfile(external_file):  # then try external files relative to the python script
-        return read_json_file(external_file)
-    else:
-        raise RuntimeError(
-            f"Could not find external data file {external_file!r} relative to the main file and neither relative to the"
-            f" script at concept {concept_name}..."
-        )
+def find_external_data_file(concept_name, external_file, including_dir, path_to_root_dir) -> str:
+    """
+    Finds the data file of a concept: a relative path is looked up in the directory of the file naming it
+    (``including_dir``), then in the root directory of the Concept Hierarchy, then relative to the working directory.
+    """
+    for base_dir in (including_dir, path_to_root_dir):
+        if base_dir is None:
+            continue
+        file_path = join_path(base_dir, external_file)
+        if os.path.isfile(file_path):
+            return file_path
+    if os.path.isfile(external_file):
+        return external_file
+    raise RuntimeError(
+        f"Could not find external data file {external_file!r} relative to the file naming it, the root "
+        f"directory, or the working directory at concept {concept_name}..."
+    )
+
+
+def read_external_data_content(concept_name, external_file, including_dir, path_to_root_dir) -> object:
+    return read_json_file(find_external_data_file(concept_name, external_file, including_dir, path_to_root_dir))
 
 
 def write_file(file_path, file_content, overwrite_if_same, just_testing: bool = False):
@@ -216,12 +247,32 @@ def get_items_of_single_entry_dict(d: dict) -> tuple:
     raise RuntimeError("Dictionary is empty... can't get single-entry!")
 
 
+def get_dict_without_items(d: dict, *keys) -> dict:
+    exclude = set(keys)
+    missing = exclude - d.keys()
+    if missing:
+        raise KeyError(f"Key{'s' if len(missing) > 1 else ''} {missing!r} not found in dict!")
+    return {k: v for k, v in d.items() if k not in exclude}
+
+
+def remove_indices(sequence: list | tuple, indices_to_remove: list[int] | set[int]) -> list | tuple:
+    """Remove elements at specified indices from a list/tuple."""
+    indices_set = set(indices_to_remove)
+    return type(sequence)(item for i, item in enumerate(sequence) if i not in indices_set)
+
+
+def remove_indices_from_list_inplace(list_to_modify: list, indices_to_remove: list[int] | set[int]) -> None:
+    """Remove elements at specified indices from a list (modifies in-place)."""
+    for index in sorted(indices_to_remove, reverse=True):
+        del list_to_modify[index]
+
+
 def replace_template_chars(x: str) -> str:
     return x.replace("<", "__").replace(">", "").replace(", ", "_").replace("!", "not")
 
 
 # Topological sort (Kahn's algorithm)
-def topological_sort(parents: dict[str, list[str]]) -> tuple[list[str], list[str]]:
+def topological_sort(parents: dict[str, tuple[str, ...]]) -> tuple[list[str], list[str]]:
     from collections import deque
 
     # children[parent] = list of child names
@@ -251,3 +302,13 @@ def topological_sort(parents: dict[str, list[str]]) -> tuple[list[str], list[str
             f"Non-hierarchy structure detected! The following items form one or more cycles: {nodes_in_cycles!r}"
         )
     return result, roots
+
+
+def freeze_value(value: object) -> object:
+    if isinstance(value, set):
+        return frozenset(freeze_value(x) for x in value)
+    if isinstance(value, list):
+        return tuple(freeze_value(x) for x in value)
+    if isinstance(value, dict):
+        return frozendict({freeze_value(k): freeze_value(v) for k, v in value.items()})
+    return value
